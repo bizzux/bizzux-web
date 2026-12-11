@@ -1,0 +1,20 @@
+Bizzux Screen Recorder - third-party software notices (alpha)
+
+This program uses the following third-party components. This list is for the alpha build and must be
+reviewed again before any public release.
+
+Qt 6.8.3 (Qt Core, Qt GUI, Qt Widgets, Qt Network, Qt SVG and platform plugins)
+  Copyright (C) The Qt Company Ltd. and other contributors.
+  Used under the GNU Lesser General Public License version 3 (LGPLv3). Qt is linked dynamically: the Qt
+  libraries are the separate .dll files in this program's folder, and you may replace them with another
+  compatible build of Qt. The Qt source code and licence texts are available from https://www.qt.io/ and
+  https://download.qt.io/ . The LGPLv3 text is at https://www.gnu.org/licenses/lgpl-3.0.html .
+
+Microsoft Visual C++ runtime (vcruntime140*.dll, msvcp140*.dll)
+  Copyright (C) Microsoft Corporation. Redistributed under the Visual Studio redistribution terms.
+
+Windows components used through the operating system (not shipped with this program):
+  Windows.Graphics.Capture, WASAPI, Media Foundation (H.264 and AAC encoders).
+
+Bizzux Screen Recorder itself is original software written for Bizzux. It contains no code or assets from
+any other screen recorder.
