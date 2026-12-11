@@ -135,7 +135,7 @@ export default function BuyLicense() {
         <a href="/screen-recorder/download" className="inline-block mt-5 rounded-full bg-brand-gradient text-white font-bold px-6 py-2.5">
           Download the app
         </a>
-        <p className="text-xs text-slate-500 mt-3">Open the app, choose “Enter licence key”, and paste it.</p>
+        <p className="text-xs text-slate-500 mt-3">Open the app, click “Licence…”, paste the key and press Activate.</p>
       </div>
     );
   }
