@@ -12,6 +12,8 @@ type License = {
   createdAt?: { _seconds: number } | string;
 };
 
+type Coupon = { code: string; percentOff: number; active: boolean; maxUses: number | null; usedCount: number; expiresAt: string | null; note: string };
+
 function formatDate(v: any) {
   if (!v) return "";
   const d = v._seconds ? new Date(v._seconds * 1000) : new Date(v);
@@ -30,6 +32,13 @@ export default function AdminLicensesPanel() {
   const [busy, setBusy] = useState(false);
   const [justIssued, setJustIssued] = useState<string | null>(null);
   const [updatingKey, setUpdatingKey] = useState<string | null>(null);
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [cCode, setCCode] = useState("");
+  const [cPct, setCPct] = useState("");
+  const [cMax, setCMax] = useState("");
+  const [cExp, setCExp] = useState("");
+  const [cBusy, setCBusy] = useState(false);
+  const [cMsg, setCMsg] = useState("");
 
   async function authHeader() {
     const token = await auth.currentUser?.getIdToken();
@@ -50,9 +59,45 @@ export default function AdminLicensesPanel() {
     setLoading(false);
   }
 
+  async function loadCoupons() {
+    try {
+      const r = await fetch("/api/admin/license-coupons", { headers: await authHeader() });
+      const d = await r.json();
+      if (r.ok) setCoupons(d.coupons || []);
+    } catch {}
+  }
+
   useEffect(() => {
     load();
+    loadCoupons();
   }, []);
+
+  async function saveCode() {
+    setCBusy(true); setCMsg("");
+    try {
+      const r = await fetch("/api/admin/license-coupons", {
+        method: "POST",
+        headers: { ...(await authHeader()), "Content-Type": "application/json" },
+        body: JSON.stringify({ code: cCode, percentOff: Number(cPct), maxUses: cMax.trim() === "" ? null : Number(cMax), expiresAt: cExp || null }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Could not save the code");
+      setCMsg(`Saved ${d.code}.`); setCCode(""); setCPct(""); setCMax(""); setCExp("");
+      loadCoupons();
+    } catch (e: any) {
+      setCMsg(e?.message || "Could not save the code");
+    }
+    setCBusy(false);
+  }
+
+  async function toggleCode(code: string, active: boolean) {
+    await fetch("/api/admin/license-coupons", {
+      method: "PATCH",
+      headers: { ...(await authHeader()), "Content-Type": "application/json" },
+      body: JSON.stringify({ code, active }),
+    });
+    loadCoupons();
+  }
 
   // Revoking only makes the license fail its NEXT check — see the API
   // route's comment — so this doesn't uninstall anything or reach any
@@ -133,6 +178,40 @@ export default function AdminLicensesPanel() {
           <p className="text-sm mt-3 font-mono bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
             {justIssued}
           </p>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white p-4 mb-5">
+        <p className="text-sm font-semibold text-ink mb-2">Discount codes</p>
+        <p className="text-xs text-slate-500 mb-3">
+          Buyers enter a code on the Screen Recorder buy page. The price is recalculated on the server (never below ₹1).
+          For a cheap test purchase, make a 95% code with 1 use, buy once, then switch it off.
+        </p>
+        <div className="flex flex-wrap gap-2 mb-3">
+          <input value={cCode} onChange={(e) => setCCode(e.target.value.toUpperCase())} placeholder="CODE" className="w-32 rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase" />
+          <input value={cPct} onChange={(e) => setCPct(e.target.value)} placeholder="% off (1-99)" inputMode="numeric" className="w-28 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <input value={cMax} onChange={(e) => setCMax(e.target.value)} placeholder="Max uses (blank = any)" inputMode="numeric" className="w-44 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <input type="date" value={cExp} onChange={(e) => setCExp(e.target.value)} aria-label="Expires on" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <button onClick={saveCode} disabled={cBusy} className="rounded-lg text-sm font-semibold text-white bg-gradient-to-r from-brand-tealDark to-brand-blueDark px-4 py-2 disabled:opacity-50">
+            {cBusy ? "Saving…" : "Save code"}
+          </button>
+        </div>
+        {cMsg && <p className="text-xs text-slate-600 mb-2">{cMsg}</p>}
+        {coupons.length > 0 && (
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs text-slate-400 border-b border-slate-200"><th className="py-1 pr-4">Code</th><th className="py-1 pr-4">Off</th><th className="py-1 pr-4">Used</th><th className="py-1 pr-4">Expires</th><th className="py-1 pr-4"></th></tr></thead>
+            <tbody>
+              {coupons.map((c) => (
+                <tr key={c.code} className="border-b border-slate-100">
+                  <td className="py-1 pr-4 font-mono text-xs">{c.code}</td>
+                  <td className="py-1 pr-4">{c.percentOff}%</td>
+                  <td className="py-1 pr-4">{c.usedCount}{c.maxUses != null ? ` / ${c.maxUses}` : ""}</td>
+                  <td className="py-1 pr-4 text-slate-400">{c.expiresAt ? formatDate(c.expiresAt) : "never"}</td>
+                  <td className="py-1 pr-4"><button onClick={() => toggleCode(c.code, !c.active)} className="text-xs font-semibold text-slate-500 hover:text-slate-800">{c.active ? "Switch off" : "Switch on"}</button>{!c.active && <span className="ml-2 text-xs text-red-600">off</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </div>
 
