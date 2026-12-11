@@ -1,6 +1,6 @@
 ; Inno Setup script for Bizzux Screen Recorder (alpha). Build with: ISCC.exe BizzuxScreenRecorder.iss
 #define AppName "Bizzux Screen Recorder"
-#define AppVersion "0.1.0"
+#define AppVersion "0.2.0"
 #define AppExe "BizzuxScreenRecorder.exe"
 
 [Setup]
