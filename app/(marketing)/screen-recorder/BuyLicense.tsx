@@ -21,6 +21,10 @@ function loadRazorpayScript(): Promise<boolean> {
 }
 
 type Bought = { key: string; email: string; emailed: boolean };
+type Deal = { code: string; percentOff: number; listPrice: number; amount: number };
+
+const LIST_PRICE_PAISE = 99900;
+const rupees = (paise: number) => "₹" + (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 });
 
 export default function BuyLicense() {
   const [email, setEmail] = useState("");
@@ -30,6 +34,24 @@ export default function BuyLicense() {
   const [copied, setCopied] = useState(false);
   const [lost, setLost] = useState(false);
   const [lostMsg, setLostMsg] = useState("");
+  const [showCode, setShowCode] = useState(false);
+  const [code, setCode] = useState("");
+  const [deal, setDeal] = useState<Deal | null>(null);
+  const [codeMsg, setCodeMsg] = useState("");
+
+  async function applyCode(e: React.FormEvent) {
+    e.preventDefault();
+    setCodeMsg(""); setDeal(null);
+    if (!code.trim()) return;
+    try {
+      const res = await fetch("/api/licenses/coupon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "That discount code isn't valid.");
+      setDeal(data);
+    } catch (err) {
+      setCodeMsg(err instanceof Error ? err.message : "That discount code isn't valid.");
+    }
+  }
 
   async function buy(e: React.FormEvent) {
     e.preventDefault();
@@ -39,7 +61,7 @@ export default function BuyLicense() {
       const res = await fetch("/api/licenses/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, ...(deal ? { coupon: deal.code } : {}) }),
       });
       const order = await res.json();
       if (!res.ok) throw new Error(order.error || "Couldn't start the payment. Please try again.");
@@ -135,9 +157,29 @@ export default function BuyLicense() {
           disabled={busy}
           className="rounded-full bg-brand-gradient text-white font-bold px-7 py-3 disabled:opacity-60"
         >
-          {busy ? "Opening payment…" : "Buy now · ₹999"}
+          {busy ? "Opening payment…" : `Buy now · ${rupees(deal ? deal.amount : LIST_PRICE_PAISE)}`}
         </button>
       </form>
+      <div className="mt-3 text-sm">
+        {!showCode && !deal && (
+          <button type="button" onClick={() => setShowCode(true)} className="text-brand-blue font-semibold hover:underline">Have a discount code?</button>
+        )}
+        {(showCode || deal) && (
+          <form onSubmit={applyCode} className="flex flex-col sm:flex-row gap-3">
+            <input
+              value={code}
+              onChange={(e) => { setCode(e.target.value); setDeal(null); setCodeMsg(""); }}
+              placeholder="Discount code"
+              aria-label="Discount code"
+              autoCapitalize="characters"
+              className="flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm uppercase outline-none focus:border-brand-teal"
+            />
+            <button type="submit" className="rounded-full border border-slate-300 px-5 py-2 text-sm font-semibold hover:bg-slate-50">Apply</button>
+          </form>
+        )}
+        {deal && <p className="mt-2 font-semibold text-emerald-700">{deal.percentOff}% off applied: {rupees(deal.amount)} <span className="font-normal text-slate-500 line-through">{rupees(deal.listPrice)}</span></p>}
+        {codeMsg && <p className="mt-2 font-semibold text-red-700" role="alert">{codeMsg}</p>}
+      </div>
       {error && <p className="mt-3 text-sm font-semibold text-red-700" role="alert">{error}</p>}
       <p className="mt-3 text-xs text-slate-500">Secure payment by Razorpay (UPI, cards, netbanking). One payment, no subscription.</p>
 
