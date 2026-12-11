@@ -36,6 +36,11 @@ export default async function DownloadPage() {
 
         <h2 className="text-lg font-bold mt-12 mb-3">Installing</h2>
         <ol className="list-decimal pl-5 space-y-2 text-slate-700 text-sm">
+          <li>
+            Your browser may say the file “isn't commonly downloaded and it may be dangerous”. Choose the option to keep it
+            (in Chrome: <strong>Download suspicious file</strong>). This appears for new apps that few people have downloaded yet,
+            and the file is the one offered on this page.
+          </li>
           <li>Open the file you downloaded.</li>
           <li>If Windows says “Windows protected your PC”, choose <strong>More info</strong>, then <strong>Run anyway</strong>. This message appears for new apps that Windows hasn't seen many times yet.</li>
           <li>Follow the steps in the installer. It installs just for you and needs no administrator rights.</li>
