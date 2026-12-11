@@ -1,5 +1,6 @@
 // Bizzux Screen Recorder: Qt Widgets user interface implementation.
 #include "ui.h"
+#include "licensedlg.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -132,6 +133,8 @@ MainWindow::MainWindow() {
     auto* oRow = new QHBoxLayout; openBtn_ = new QPushButton("Show in folder"); playBtn_ = new QPushButton("Play last recording");
     oRow->addWidget(openBtn_); oRow->addWidget(playBtn_); oRow->addStretch(); root->addLayout(oRow);
     hintLbl_ = new QLabel("Shortcuts: Ctrl+Alt+R start/stop · Ctrl+Alt+P pause/resume"); hintLbl_->setStyleSheet("color:#5b6478;font-size:9pt;"); root->addWidget(hintLbl_);
+    auto* licRow = new QHBoxLayout; licLbl_ = new QLabel; licLbl_->setStyleSheet("color:#5b6478;font-size:9pt;"); licLbl_->setWordWrap(true);
+    licBtn_ = new QPushButton("Licence…"); licRow->addWidget(licLbl_, 1); licRow->addWidget(licBtn_); root->addLayout(licRow);
 
     QSettings s;
     folderEd_->setText(s.value("folder", QDir::toNativeSeparators(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) + "/Bizzux Recordings")).toString());
@@ -141,6 +144,14 @@ MainWindow::MainWindow() {
 
     refreshDisplays();
     connect(recBtn_, &QPushButton::clicked, this, &MainWindow::onRecordClicked);
+    connect(licBtn_, &QPushButton::clicked, this, &MainWindow::openLicenseDialog);
+    connect(&lic_, &bz::LicenseManager::statusChanged, this, &MainWindow::updateLicenseUi);
+    connect(&lic_, &bz::LicenseManager::licenceWithdrawn, this, [this](const QString& msg) {
+        QMessageBox::warning(this, "Licence", msg + "\n\nIf you think this is a mistake, contact Bizzux support with your key.");
+    });
+    licTimer_.setInterval(3600 * 1000); connect(&licTimer_, &QTimer::timeout, &lic_, &bz::LicenseManager::refreshIfDue); licTimer_.start();
+    QTimer::singleShot(3000, &lic_, &bz::LicenseManager::refreshIfDue);
+    updateLicenseUi();
     connect(pauseBtn_, &QPushButton::clicked, this, &MainWindow::onPauseClicked);
     connect(pickBtn_, &QPushButton::clicked, this, &MainWindow::pickRegion);
     connect(browseBtn_, &QPushButton::clicked, this, &MainWindow::browseFolder);
@@ -263,6 +274,18 @@ void MainWindow::updateUi() {
     playBtn_->setEnabled(have && !run); openBtn_->setEnabled(!run);
 }
 
+void MainWindow::updateLicenseUi() {
+    const bz::LicStatus st = lic_.status();
+    licLbl_->setText(st.summary);
+    licLbl_->setStyleSheet(st.canRecord ? "color:#5b6478;font-size:9pt;" : "color:#b42318;font-size:9pt;font-weight:600;");
+}
+
+void MainWindow::openLicenseDialog() {
+    LicenseDialog dlg(&lic_, this);
+    dlg.exec();
+    updateLicenseUi();
+}
+
 void MainWindow::onPauseClicked() {
     if (!rec_.Running()) return;
     if (rec_.Paused()) { rec_.Resume(); statusLbl_->setText("Recording…"); } else { rec_.Pause(); statusLbl_->setText("Paused. Nothing is being recorded."); }
@@ -276,6 +299,12 @@ void MainWindow::onRecordClicked() {
 }
 
 void MainWindow::startRecording() {
+    if (!lic_.status().canRecord) {
+        bz::Log("UI: recording blocked by licence state");
+        QMessageBox::information(this, "Licence needed", lic_.status().summary + "\n\nEnter your licence key, or buy one, to keep recording.");
+        openLicenseDialog();
+        if (!lic_.status().canRecord) return;
+    }
     int idx = displayCb_->currentIndex(); auto mons = bz::ListMonitors();
     if (idx < 0 || size_t(idx) >= mons.size()) { QMessageBox::warning(this, "No display", "The selected display is not available. Reconnect it or choose another."); refreshDisplays(); return; }
     bz::RecordConfig c; c.monitorIndex = idx; c.fps = fpsCb_->currentData().toInt(); c.quality = qualCb_->currentIndex(); c.systemAudio = sysCb_->isChecked(); c.microphone = micCb_->isChecked();

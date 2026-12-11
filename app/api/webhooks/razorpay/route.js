@@ -5,6 +5,8 @@ import { razorpay } from "@/lib/razorpay";
 import { resolvePartnerRates } from "@/lib/referral";
 import { loadSubscriptionSnapshot, customerFieldsForSnapshot } from "@/lib/pricing";
 import { FieldValue } from "firebase-admin/firestore";
+import { issueLicense, markPaymentRefunded, PRODUCTS } from "@/lib/licensing";
+import { sendLicenseEmail } from "@/lib/licenseHttp";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -280,8 +282,38 @@ export async function POST(req) {
         break;
       }
 
+      // One-time desktop licence purchases (lib/licensing.js). Same issuing path as /api/licenses/verify, so
+      // whichever of the two runs first issues the key and the other finds it already issued. Subscribe this
+      // webhook to payment.captured (or order.paid) and refund.processed in the Razorpay dashboard.
+      case "payment.captured":
+      case "order.paid": {
+        const payment = event.payload?.payment?.entity;
+        const order = event.payload?.order?.entity;
+        const notes = payment?.notes?.kind ? payment.notes : order?.notes || {};
+        if (notes.kind !== "desktop-license") break; // a subscription payment, handled elsewhere
+        const orderId = payment?.order_id || order?.id;
+        const paymentId = payment?.id;
+        const orderSnap = orderId ? await adminDb().doc("licenseOrders/" + orderId).get() : null;
+        if (!orderSnap?.exists || !paymentId) break; // not an order we created
+        const { email, productId } = orderSnap.data();
+        const result = await issueLicense({ db: adminDb(), productId, email, orderId, paymentId, source: "razorpay" });
+        await orderSnap.ref.set({ status: "paid", paymentId, key: result.key, paidAt: FieldValue.serverTimestamp() }, { merge: true });
+        if (result.created) await sendLicenseEmail({ email: result.email, key: result.key, productName: PRODUCTS[productId].name });
+        break;
+      }
+
+      // A full refund switches the licence off (a partial refund leaves it alone).
+      case "refund.processed": {
+        const refund = event.payload?.refund?.entity;
+        const pay = event.payload?.payment?.entity;
+        if (refund?.payment_id && pay && pay.amount_refunded >= pay.amount) {
+          await markPaymentRefunded({ db: adminDb(), paymentId: refund.payment_id });
+        }
+        break;
+      }
+
       default:
-        // Other event types (invoice.*, order.paid, etc.) aren't acted on.
+        // Other event types (invoice.*, etc.) aren't acted on.
         break;
     }
   } catch (e) {

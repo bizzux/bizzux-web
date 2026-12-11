@@ -5,6 +5,7 @@
 #include <QString>
 #include <QTimer>
 #include <QWidget>
+#include "license.h"
 #include "recorder.h"
 
 class QCheckBox;
@@ -55,6 +56,8 @@ private slots:
     void browseFolder();
     void refreshDisplays();
     void updateUi();
+    void openLicenseDialog();
+    void updateLicenseUi();
 private:
     void startRecording();
     void stopRecording();
@@ -62,13 +65,16 @@ private:
     void saveSettings();
 
     bz::Recorder rec_;
+    bz::LicenseManager lic_;
+    QTimer licTimer_;
     QTimer timer_;
     QComboBox *displayCb_, *fpsCb_, *qualCb_;
     QRadioButton *fullRb_, *regionRb_;
     QPushButton *pickBtn_, *browseBtn_, *recBtn_, *pauseBtn_, *openBtn_, *playBtn_;
     QCheckBox *sysCb_, *micCb_;
     QLineEdit* folderEd_;
-    QLabel *regionLbl_, *timeLbl_, *statusLbl_, *hintLbl_;
+    QLabel *regionLbl_, *timeLbl_, *statusLbl_, *hintLbl_, *licLbl_;
+    QPushButton* licBtn_;
     QSystemTrayIcon* tray_ = nullptr;
     bool haveRegion_ = false, hotkeysTried_ = false, selecting_ = false;
     int regionMonitor_ = -1, rx_ = 0, ry_ = 0, rw_ = 0, rh_ = 0;
