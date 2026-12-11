@@ -125,7 +125,7 @@ struct LiveSource {
 
 static void LiveLoop(LiveSource* L, StreamingMixer* mx) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    std::vector<float> tmp;
+    std::vector<float> tmp; ULONGLONG lastPktTick = 0; int afterGap = 0, traced = 0;
     auto problem = [&](const std::string& s) { std::lock_guard<std::mutex> l(L->mu); L->lastProblem = s; };
     while (L->run) {
         ComPtr<IMMDeviceEnumerator> en; CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&en));
@@ -162,7 +162,15 @@ static void LiveLoop(LiveSource* L, StreamingMixer* mx) {
                     if (fl & AUDCLNT_BUFFERFLAGS_SILENT) std::fill(tmp.begin(), tmp.end(), 0.f);
                     else if (isFloat) memcpy(tmp.data(), d, cnt * 4);
                     else { auto q = reinterpret_cast<int16_t*>(d); for (size_t i = 0; i < cnt; ++i) tmp[i] = q[i] / 32768.0f; }
-                    mx->Push(L->id, LONGLONG(qp), tmp.data(), got);
+                    // Evidence for audio that arrives late after the device was idle: log the first packets after any pause in delivery.
+                    ULONGLONG tk = GetTickCount64(); if (L->loopback && tk - lastPktTick > 800) afterGap = 3; lastPktTick = tk;
+                    if (afterGap > 0 && traced < 40) {
+                        auto before = mx->Stats(L->id); mx->Push(L->id, LONGLONG(qp), tmp.data(), got); auto after = mx->Stats(L->id);
+                        char b[220]; snprintf(b, sizeof b, "%s resumed, packet %d of 3: %u frames, flags 0x%lx, timestamp age %.1f ms, late frames +%llu, resyncs +%d",
+                                              L->label.c_str(), 4 - afterGap, got, static_cast<unsigned long>(fl), double(Qpc100() - LONGLONG(qp)) / 1e4,
+                                              static_cast<unsigned long long>(after.lateFrames - before.lateFrames), after.resyncs - before.resyncs);
+                        Log(b); ++traced; --afterGap;
+                    } else { if (afterGap > 0) --afterGap; mx->Push(L->id, LONGLONG(qp), tmp.data(), got); }
                     cc->ReleaseBuffer(got);
                 }
             }

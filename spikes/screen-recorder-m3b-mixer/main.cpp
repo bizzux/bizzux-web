@@ -231,9 +231,10 @@ struct Live {
     void Event(const std::string& s) { std::lock_guard<std::mutex> l(lm); events.push_back(s); }
 };
 
+static bool g_trace = false, g_noMic = false;
 static void LiveLoop(Live* L, StreamingMixer* mx, LONGLONG t0, int chaosSec) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    bool first = true; std::vector<float> tmp;
+    bool first = true; std::vector<float> tmp; ULONGLONG lastPktTick = 0; int traceLeft = 0;
     while (L->run) {
         ComPtr<IMMDeviceEnumerator> en; CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&en));
         ComPtr<IMMDevice> dev; HRESULT hr = en->GetDefaultAudioEndpoint(L->flow, eConsole, &dev);
@@ -268,6 +269,18 @@ static void LiveLoop(Live* L, StreamingMixer* mx, LONGLONG t0, int chaosSec) {
                     if (fl & AUDCLNT_BUFFERFLAGS_SILENT) std::fill(tmp.begin(), tmp.end(), 0.f);
                     else if (isFloat) memcpy(tmp.data(), d, cnt * 4);
                     else { auto q = reinterpret_cast<int16_t*>(d); for (size_t i = 0; i < cnt; ++i) tmp[i] = q[i] / 32768.0f; }
+                    if (g_trace && L->loopback) {
+                        ULONGLONG tk = GetTickCount64(); if (tk - lastPktTick > 800) traceLeft = 4;
+                        if (traceLeft > 0) {
+                            LARGE_INTEGER q, f; QueryPerformanceCounter(&q); QueryPerformanceFrequency(&f); double nowQ = double(q.QuadPart) * 1e7 / double(f.QuadPart);
+                            auto before = mx->Stats(L->id);
+                            mx->Push(L->id, LONGLONG(qp), tmp.data(), got);
+                            auto after = mx->Stats(L->id);
+                            printf("[trace] +%.0f ms gap, packet %d: frames %u, flags 0x%lx, qpc age %.1f ms, late +%llu, resyncs +%d\n", double(tk - lastPktTick), 5 - traceLeft, got, fl, (nowQ - double(qp)) / 1e4,
+                                   (unsigned long long)(after.lateFrames - before.lateFrames), after.resyncs - before.resyncs); fflush(stdout); --traceLeft;
+                        } else mx->Push(L->id, LONGLONG(qp), tmp.data(), got);
+                        lastPktTick = tk; L->pkts++; cc->ReleaseBuffer(got); continue;
+                    }
                     mx->Push(L->id, LONGLONG(qp), tmp.data(), got); L->pkts++;
                     cc->ReleaseBuffer(got);
                 }
@@ -341,7 +354,7 @@ static int SoakMode(double seconds, const std::wstring& outDir, int chaosSec, bo
             Sleep(5);
         }
     });
-    lb.th = std::thread(LiveLoop, &lb, &mx, t0, chaosSec); mic.th = std::thread(LiveLoop, &mic, &mx, t0, chaosSec);
+    lb.th = std::thread(LiveLoop, &lb, &mx, t0, chaosSec); if (!g_noMic) mic.th = std::thread(LiveLoop, &mic, &mx, t0, chaosSec);
     std::atomic<bool> pulseRun{true}; std::vector<PulseRec> pulses; std::thread pulseTh; auto pulseWall0 = std::chrono::steady_clock::now();
     if (pulseIdle > 0) { pulseTh = std::thread(PulseLoop, &pulseRun, &mx, lb.id, pulseIdle, pulseActive, &pulses, pulseWall0); printf("pulse mode: %d s with no output stream, then %d s with a silent one, repeating (nothing audible)\n", pulseIdle, pulseActive); }
     printf("soak %.0f s%s; microphone and system audio are being recorded to a local file%s\n", seconds, chaosSec ? " with forced device reopen" : "", keep ? "" : " that will be deleted afterwards");
@@ -366,7 +379,7 @@ static int SoakMode(double seconds, const std::wstring& outDir, int chaosSec, bo
     double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
     double cpu1 = CpuMs();
     pulseRun = false; if (pulseTh.joinable()) pulseTh.join();
-    lb.run = false; mic.run = false; lb.th.join(); mic.th.join();
+    lb.run = false; mic.run = false; lb.th.join(); if (mic.th.joinable()) mic.th.join();
     Sleep(200); stop = true; pull.join();
     { std::vector<int16_t> out; size_t n = mx.Pull(Qpc100() + 10000000LL, out); if (n) { aac.Write(out.data(), n * StreamingMixer::kBlock, written); written += n * StreamingMixer::kBlock; } }
     bool fin = aac.Finalize();
@@ -413,7 +426,7 @@ int main(int argc, char** argv) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED); MFStartup(MF_VERSION);
     if (cmd == "soak" && argc > 3) {
         int chaos = 0, pIdle = 0, pAct = 0; bool keep = false;
-        for (int i = 4; i < argc; ++i) { if (std::string(argv[i]) == "--chaos" && i + 1 < argc) chaos = atoi(argv[++i]); else if (std::string(argv[i]) == "--keep") keep = true; else if (std::string(argv[i]) == "--pulse" && i + 2 < argc) { pIdle = atoi(argv[++i]); pAct = atoi(argv[++i]); } }
+        for (int i = 4; i < argc; ++i) { if (std::string(argv[i]) == "--chaos" && i + 1 < argc) chaos = atoi(argv[++i]); else if (std::string(argv[i]) == "--keep") keep = true; else if (std::string(argv[i]) == "--trace") g_trace = true; else if (std::string(argv[i]) == "--nomic") g_noMic = true; else if (std::string(argv[i]) == "--pulse" && i + 2 < argc) { pIdle = atoi(argv[++i]); pAct = atoi(argv[++i]); } }
         std::string o = argv[3]; int rc = SoakMode(atof(argv[2]), std::wstring(o.begin(), o.end()), chaos, keep, pIdle, pAct); MFShutdown();
         if (!g_deleteAfterShutdown.empty()) {
             bool gone = false; DWORD err = 0;

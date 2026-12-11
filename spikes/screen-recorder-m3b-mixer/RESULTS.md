@@ -85,7 +85,10 @@ Added a `--pulse <idle s> <active s>` option that alternates 20 s with no output
 | Cleanup | temporary recording deleted by the program itself |
 
 - **Step fix: still not confirmed live.** The step simply did not happen in this run, so the simulated tests remain the only evidence.
-- **New open issue, about 22 ms of loopback audio dropped as late at the start of several activations.** The first packet after the device wakes seems to carry a timestamp older than the mixer's emitted position. Not yet explained: it could be the mixer, or my test render stream using a 1 s buffer. If it is real, the first ~22 ms of audio after playback starts could be clipped.
+- **Open issue: about 22 ms of loopback audio dropped as late at some activations (NOT reproduced, not fixed).** Seen only in this run, on a 44.1 kHz headset. Re-run later with that headset disconnected (default output: 48 kHz laptop speakers), with `--trace` and the same 20 s idle / 15 s active timings, 3 activations: **0 late frames**. Packets were 480 frames, about 27 ms old on arrival, with the first one after idle flagged as a discontinuity (flags 0x1), and each activation resynced once as designed. So the cause is specific to that headset or to the audio that was playing then, and cannot be found without it.
+  - The mixer only counts a frame as late when its timestamp is older than the 250 ms emit margin, so the likely causes are a stale timestamp on the first packets after idle, or a capture thread stalled for more than about 220 ms. Packet age alone cannot tell these apart (scenario 11 shows why: starved-thread packets carry correct old stamps), so I did not change the mixer on a guess.
+  - What changed: the app now writes a log line for the first 3 loopback packets after any pause in delivery (frames, flags, timestamp age, late frames added, resyncs added), up to 40 lines per recording, and the spike harness has `--trace` and `--nomic`. The next recording on that headset will contain the evidence.
+  - To close it: connect the headset as the default output, run `m3b soak 125 <dir> --pulse 20 15 --trace --nomic`, and read the `[trace]` lines.
 - The memory trace now looks like settling, not a leak: it dropped from 15.7 to 14.9 MB at 241 s and from 15.9 to 15.1 MB at 420 s.
 - The 1013 ms pull-lag maximum has now appeared in four runs (1013.0 to 1013.3 ms).
 
