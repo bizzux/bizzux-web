@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(bizzux_m1_capture CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_executable(m1_capture main.cpp)
+target_compile_options(m1_capture PRIVATE /W4 /EHsc /permissive-)
+target_compile_definitions(m1_capture PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
