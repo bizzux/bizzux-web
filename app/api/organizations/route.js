@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { safeSyncDirectory } from "@/lib/orgDirectory";
 import { requireUser, resolvePlatformRole, adminDb } from "@/lib/firebaseAdmin";
 import { FieldValue } from "firebase-admin/firestore";
 import { createOrganization } from "@/lib/organization";
@@ -60,7 +61,7 @@ export async function POST(req) {
         throw { status: 409, message: "This login already owns an organization. Creating a second one isn't supported yet — sign up with a different email for a separate organization." };
       }
 
-      const platformRole = await resolvePlatformRole(c.uid, c.email);
+      const platformRole = await resolvePlatformRole(c.uid, c.trustedEmail);
       const orgType = c.isSuper || platformRole ? "INTERNAL" : "CUSTOMER";
 
       // No automatic free trial any more: the org starts "trial_pending" and
@@ -117,7 +118,7 @@ export async function POST(req) {
         ...(u.verifyMobileRequired ? { phoneVerified: !!u.phoneVerified } : {}),
       });
       await adminDb().doc("users/" + c.uid).set({ businessRole, businessRoleUpdatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      await createOrganization({ id: c.uid, name, type: orgType, createdBy: c.uid });
+      await createOrganization({ id: c.uid, name, type: orgType, createdBy: c.uid, registeredVia: "self", registeredByEmail: c.email || null });
       await upsertOrganizationMembership({ organizationId: c.uid, userId: c.uid, role: "OWNER", status: "active" });
       await Promise.all(
         APP_IDS.map((appId) =>
@@ -132,6 +133,7 @@ export async function POST(req) {
       );
       await setCurrentOrganization(c.uid, c.uid);
 
+      await safeSyncDirectory(c.uid);
       return NextResponse.json({ ok: true, organizationId: c.uid });
     }
 

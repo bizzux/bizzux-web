@@ -4,8 +4,14 @@ import { useEffect, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import Link from "next/link";
-import OrganizationsManager from "@/components/OrganizationsManager";
+import OrganizationsAdmin from "@/components/OrganizationsAdmin";
+import SupportWorkspace from "@/components/support/SupportWorkspace";
 import PricingManager from "@/components/PricingManager";
+import AttendancePricingManager from "@/components/AttendancePricingManager";
+import AttendanceInsights from "@/components/AttendanceInsights";
+import AccessRoles from "@/components/AccessRoles";
+import BusinessHealthPanel from "@/components/BusinessHealthPanel";
+import AuthJourneyPanel from "@/components/AuthJourneyPanel";
 import { APP_CATALOG } from "@/lib/apps";
 import { IconTrash } from "@/components/Icons";
 import dynamic from "next/dynamic";
@@ -22,22 +28,43 @@ const CostUsagePanel = dynamic(() => import("@/components/CostUsagePanel"), {
 // protects the whole /admin route (that guards the Career Applications
 // tab): someone could hold one without the other, so this shows its own
 // sign-in prompt instead of bouncing the whole page away.
-const TABS = [
-  { id: "dashboard", label: "Dashboard" },
-  { id: "business", label: "Business Health" },
-  { id: "costusage", label: "FinOps" },
-  { id: "organizations", label: "Organizations" },
-  { id: "customers", label: "Support / Customers" },
-  { id: "pricing", label: "Billing & Pricing" },
-  { id: "offers", label: "Offers" },
-  { id: "resellers", label: "Partners" },
-  { id: "trial", label: "Platform Configuration" },
-  { id: "platformadmins", label: "Platform Admins" },
-  { id: "auditlogs", label: "Audit Logs" },
-  { id: "security", label: "Security Settings" },
-  { id: "storage", label: "Storage" },
-  // Platform Owner only; filtered out of the tab bar for Platform Admins.
-  { id: "deleteuser", label: "Delete & Recover", ownerOnly: true },
+// Navigation: eight sections, each with the screens that already exist. Item
+// ids are the original tab ids so every deep link and component is unchanged.
+// A section or item with nothing built yet is simply not listed (no empty
+// placeholders). Hiding here is convenience only; every API enforces access.
+const SECTIONS = [
+  { id: "overview", label: "Overview", items: [{ id: "dashboard", label: "Dashboard" }] },
+  {
+    id: "customers", label: "Customer Management",
+    items: [{ id: "organizations", label: "Organizations" }, { id: "resellers", label: "Partners" }],
+  },
+  { id: "support", label: "Customer Support", items: [{ id: "support", label: "Support Tickets" }] },
+  {
+    id: "revenue", label: "Revenue & Billing",
+    items: [{ id: "pricing", label: "Pricing Plans" }, { id: "attendancepricing", label: "Attendance Pricing" }, { id: "attendanceinsights", label: "Attendance Insights" }, { id: "offers", label: "Offers & Discounts" }],
+  },
+  { id: "insights", label: "Business Insights", items: [{ id: "business", label: "SaaS Business Health" }] },
+  {
+    id: "operations", label: "Platform Operations",
+    items: [{ id: "costusage", label: "Cloud FinOps" }, { id: "storage", label: "Storage Usage" }],
+  },
+  {
+    id: "security", label: "Security & Governance",
+    items: [
+      { id: "platformadmins", label: "Access & Roles" },
+      { id: "auditlogs", label: "Audit Logs" },
+      { id: "authjourneys", label: "Login Journeys" },
+      { id: "security", label: "Security Settings" },
+    ],
+  },
+  {
+    id: "settings", label: "Platform Settings",
+    items: [
+      { id: "trial", label: "Platform Configuration" },
+      // Platform Owner only; hidden from Platform Admins.
+      { id: "deleteuser", label: "Data Lifecycle & Recovery", ownerOnly: true },
+    ],
+  },
 ];
 
 async function api(path, method, body) {
@@ -60,6 +87,11 @@ export default function SuperAdminPanel() {
   const [isSuper, setIsSuper] = useState(null); // null = checking
   const [platformRole, setPlatformRole] = useState(null); // "OWNER" | "ADMIN" | null
   const [tab, setTab] = useState("dashboard");
+  // Jump to an organization (optionally to one of its tabs) in the Organizations workspace.
+  const openOrg = (id, orgTab) => {
+    try { window.location.hash = "org=" + encodeURIComponent(id) + (orgTab ? "&tab=" + orgTab : ""); } catch { /* ignore */ }
+    setTab("organizations");
+  };
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => setUser(u || null));
@@ -87,7 +119,7 @@ export default function SuperAdminPanel() {
   if (!user) {
     return (
       <div className="card" style={{ maxWidth: 460 }}>
-        <p style={{ marginBottom: 12 }}>Sign in with your Bizzux Super Admin account to manage plans and organizations.</p>
+        <p style={{ marginBottom: 12 }}>Sign in with your Bizzux Platform Admin account to manage plans and organizations.</p>
         <Link href="/sign-in" className="btn-primary-sm">Sign in</Link>
       </div>
     );
@@ -95,8 +127,48 @@ export default function SuperAdminPanel() {
   if (isSuper === null) {
     return <p className="muted">Checking access…</p>;
   }
+  // Support Agents and Billing Administrators get the Organizations workspace
+  // only; every other tab (and its API) stays Owner/Admin-only.
+  if (!isSuper && platformRole && platformRole !== "OWNER" && platformRole !== "ADMIN") {
+    return (
+      <div>
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+          <p className="muted" style={{ fontSize: 13, margin: 0 }}>Signed in as <strong>{user.email}</strong></p>
+          <span className="status-pill active">{platformRole === "SUPPORT_AGENT" ? "Customer Support Agent" : platformRole === "BILLING_ADMIN" ? "Billing Administrator" : platformRole}</span>
+        </div>
+        {(() => {
+          // Support Agents also get the ticket workspace; Billing Administrators only Organizations.
+          const allowed = platformRole === "SUPPORT_AGENT" ? ["organizations", "support"] : ["organizations"];
+          const current = allowed.includes(tab) ? tab : "organizations";
+          return (
+            <>
+              {allowed.length > 1 && (
+                <div className="admin-tabs" role="tablist">
+                  {allowed.map((id) => (
+                    <button key={id} role="tab" aria-selected={current === id} className={"admin-tab" + (current === id ? " active" : "")} onClick={() => setTab(id)}>
+                      {id === "organizations" ? "Organizations" : "Customer Support"}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {current === "support" && <SupportWorkspace onOpenOrg={openOrg} />}
+              {current === "organizations" && (
+                <OrganizationsAdmin
+                  platformRole={platformRole}
+                  legacy={{
+                    ExtendTrialModal, MarkPaidModal, FreeLicenseModal, SetPasswordModal, AddTeamMemberForm,
+                    DeleteUserPanel, ActivityRow, APP_USAGE_LABELS, timeAgo, freeReasonLabel,
+                  }}
+                />
+              )}
+            </>
+          );
+        })()}
+      </div>
+    );
+  }
   if (!isSuper) {
-    return <p>{user.email} doesn&apos;t have Super Admin access.</p>;
+    return <p>{user.email} doesn&apos;t have Platform Admin access.</p>;
   }
 
   return (
@@ -108,29 +180,63 @@ export default function SuperAdminPanel() {
         <span className="status-pill active">{platformRole === "OWNER" ? "Platform Owner" : "Platform Admin"}</span>
       </div>
 
-      <div className="admin-tabs" role="tablist">
-        {TABS.filter((t) => !t.ownerOnly || platformRole === "OWNER").map((t) => (
-          <button
-            key={t.id} role="tab" aria-selected={tab === t.id}
-            className={"admin-tab" + (tab === t.id ? " active" : "")}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {(() => {
+        const visible = SECTIONS
+          .map((s) => ({ ...s, items: s.items.filter((i) => !i.ownerOnly || platformRole === "OWNER") }))
+          .filter((s) => s.items.length);
+        const current = visible.find((s) => s.items.some((i) => i.id === tab)) || visible[0];
+        return (
+          <>
+            <nav className="admin-tabs" role="tablist" aria-label="Admin sections">
+              {visible.map((s) => (
+                <button
+                  key={s.id} role="tab" aria-selected={current.id === s.id}
+                  className={"admin-tab" + (current.id === s.id ? " active" : "")}
+                  onClick={() => setTab(s.items[0].id)}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </nav>
+            {current.items.length > 1 && (
+              <div className="admin-tabs" role="tablist" aria-label={current.label} style={{ marginTop: -4, fontSize: 13 }}>
+                {current.items.map((i) => (
+                  <button
+                    key={i.id} role="tab" aria-selected={tab === i.id}
+                    className={"admin-tab" + (tab === i.id ? " active" : "")}
+                    onClick={() => setTab(i.id)}
+                  >
+                    {i.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        );
+      })()}
 
-      {tab === "dashboard" && <PlatformDashboard isOwner={platformRole === "OWNER"} />}
+      {tab === "dashboard" && <PlatformDashboard isOwner={platformRole === "OWNER"} onOpenOrg={openOrg} />}
       {tab === "business" && <BusinessHealthPanel isOwner={platformRole === "OWNER"} />}
       {tab === "costusage" && <CostUsagePanel isOwner={platformRole === "OWNER"} />}
       {tab === "trial" && <TrialSettings />}
       {tab === "pricing" && <PricingManager />}
+      {tab === "attendancepricing" && <AttendancePricingManager />}
+      {tab === "attendanceinsights" && <AttendanceInsights />}
       {tab === "offers" && <OffersManager />}
       {tab === "resellers" && <ResellersManager />}
-      {tab === "customers" && <CustomersList isOwner={platformRole === "OWNER"} />}
-      {tab === "organizations" && <OrganizationsManager />}
-      {tab === "platformadmins" && <PlatformAdminsManager isOwner={platformRole === "OWNER"} />}
+      {tab === "support" && <SupportWorkspace onOpenOrg={openOrg} />}
+      {tab === "organizations" && (
+        <OrganizationsAdmin
+          platformRole={platformRole}
+          legacy={{
+            ExtendTrialModal, MarkPaidModal, FreeLicenseModal, SetPasswordModal, AddTeamMemberForm,
+            DeleteUserPanel, ActivityRow, APP_USAGE_LABELS, timeAgo, freeReasonLabel,
+          }}
+        />
+      )}
+      {tab === "platformadmins" && <AccessRoles isOwner={platformRole === "OWNER"} />}
       {tab === "auditlogs" && <AuditLogsPanel />}
+      {tab === "authjourneys" && <AuthJourneyPanel />}
       {tab === "security" && <SecuritySettingsPanel />}
       {tab === "storage" && <BlobCleanupPanel />}
       {tab === "deleteuser" && platformRole === "OWNER" && <UsersLifecycleTab />}
@@ -526,7 +632,7 @@ function SecuritySettingsPanel() {
 
       <h3 style={{ fontSize: 15, margin: "24px 0 10px" }}>Access policy</h3>
       <ul style={{ fontSize: 13, lineHeight: 1.8, paddingLeft: 18, margin: 0 }}>
-        <li>Only one Platform Owner exists at a time — see the Platform Admins tab.</li>
+        <li>Only one Platform Owner exists at a time — see the Access & Roles tab.</li>
         <li>Platform Admins are created only by the Owner and can never create or remove other Platform Admins.</li>
         <li>Every sensitive platform action is recorded in Audit Logs.</li>
       </ul>
@@ -628,156 +734,6 @@ function BlobCleanupPanel() {
   );
 }
 
-// Super Admin -> Business Health. Bizzux's OWN running costs and breakeven
-// math (salaries, rent, hosting, domain, tools) against real MRR pulled
-// live from the customers/plans data — not anything a Bizzux customer ever
-// sees, purely for the Platform Owner (and staff, so everyone's aligned on
-// the same reality) to manage Bizzux as a business. See
-// app/api/admin/business-costs/route.js — viewing is open to any Platform
-// Admin, editing the cost figures is Owner-only.
-function BusinessHealthPanel({ isOwner }) {
-  const [data, setData] = useState(null);
-  const [recurring, setRecurring] = useState([]);
-  const [oneTime, setOneTime] = useState([]);
-  const [assumedAvgRevenue, setAssumedAvgRevenue] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState("");
-
-  async function load() {
-    try {
-      const d = await api("/api/admin/business-costs", "GET");
-      setData(d);
-      setRecurring(d.recurring.length ? d.recurring : [{ label: "", amount: "" }]);
-      setOneTime(d.oneTime.length ? d.oneTime : [{ label: "", amount: "" }]);
-      setAssumedAvgRevenue(d.assumedAvgRevenue ? String(d.assumedAvgRevenue) : "");
-    } catch (e) {
-      setErr(e.message);
-    }
-  }
-  useEffect(() => { load(); }, []);
-
-  function setLine(list, setList, idx, field, value) {
-    setList(list.map((r, i) => (i === idx ? { ...r, [field]: value } : r)));
-  }
-  function addLine(list, setList) {
-    setList([...list, { label: "", amount: "" }]);
-  }
-  function removeLine(list, setList, idx) {
-    setList(list.length > 1 ? list.filter((_, i) => i !== idx) : [{ label: "", amount: "" }]);
-  }
-
-  async function save() {
-    setSaving(true);
-    setErr("");
-    try {
-      await api("/api/admin/business-costs", "POST", {
-        recurring: recurring.filter((r) => r.label.trim()),
-        oneTime: oneTime.filter((r) => r.label.trim()),
-        assumedAvgRevenue: Number(assumedAvgRevenue) || 0,
-      });
-      await load();
-    } catch (e) {
-      setErr(e.message);
-    }
-    setSaving(false);
-  }
-
-  if (data === null) return <p className="muted">Loading…</p>;
-  const s = data.summary;
-
-  function CostRows({ list, setList, unitLabel }) {
-    return (
-      <>
-        {list.map((r, i) => (
-          <div className="row" key={i} style={{ gap: 10, marginBottom: 8 }}>
-            <input
-              className="input" style={{ flex: 2 }} placeholder={unitLabel}
-              value={r.label} disabled={!isOwner}
-              onChange={(e) => setLine(list, setList, i, "label", e.target.value)}
-            />
-            <input
-              className="input" style={{ flex: 1 }} type="number" min="0" placeholder="₹/month"
-              value={r.amount} disabled={!isOwner}
-              onChange={(e) => setLine(list, setList, i, "amount", e.target.value)}
-            />
-            {isOwner && (
-              <button type="button" className="btn-ghost" onClick={() => removeLine(list, setList, i)}>✕</button>
-            )}
-          </div>
-        ))}
-        {isOwner && (
-          <button type="button" className="link-btn" onClick={() => addLine(list, setList)}>+ Add line</button>
-        )}
-      </>
-    );
-  }
-
-  return (
-    <div>
-      <div className="proj-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16, marginBottom: 20 }}>
-        {[
-          { label: "Current MRR", value: money(s.mrr) },
-          { label: "Total monthly cost", value: money(s.totalMonthlyCost) },
-          { label: s.monthlyProfitOrLoss >= 0 ? "Monthly profit" : "Monthly loss", value: money(Math.abs(s.monthlyProfitOrLoss)) },
-          { label: "Active paying customers", value: s.activeCount },
-          { label: "Avg revenue / customer", value: s.avgRevenuePerCustomer > 0 ? money(s.avgRevenuePerCustomer) : (s.effectiveAvgRevenue > 0 ? money(s.effectiveAvgRevenue) + " (assumed)" : "—") },
-          { label: "Customers needed to break even", value: s.customersToBreakeven ?? "—" },
-        ].map((c) => (
-          <div key={c.label} className="card">
-            <div className="muted" style={{ fontSize: 12.5 }}>{c.label}</div>
-            <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>{c.value}</div>
-          </div>
-        ))}
-      </div>
-
-      {s.customersToBreakeven != null && (
-        <p className="muted" style={{ marginBottom: 20 }}>
-          {s.activeCount >= s.customersToBreakeven
-            ? `Past breakeven — ${s.activeCount} active customers against ${s.customersToBreakeven} needed.`
-            : `${s.customersShortOfBreakeven} more paying customer${s.customersShortOfBreakeven === 1 ? "" : "s"} needed to break even, at ~${money(s.effectiveAvgRevenue)}/customer/month.`}
-        </p>
-      )}
-
-      <div className="card" style={{ marginBottom: 16 }}>
-        <p className="section-title" style={{ marginTop: 0 }}>Recurring monthly costs</p>
-        <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-          Salaries, office rent, hosting, domains, Firebase/Vercel plans, tools — anything that recurs every month.
-        </p>
-        <CostRows list={recurring} setList={setRecurring} unitLabel="e.g. Sales person salary" />
-      </div>
-
-      <div className="card" style={{ marginBottom: 16 }}>
-        <p className="section-title" style={{ marginTop: 0 }}>One-time / capital costs</p>
-        <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-          Equipment, setup costs — tracked for reference, not counted in the monthly breakeven math below.
-        </p>
-        <CostRows list={oneTime} setList={setOneTime} unitLabel="e.g. Laptop" />
-        <p className="muted" style={{ marginTop: 10, fontSize: 13 }}>Total invested: <strong>{money(s.totalOneTime)}</strong></p>
-      </div>
-
-      <div className="card" style={{ marginBottom: 16 }}>
-        <p className="section-title" style={{ marginTop: 0 }}>Assumed avg. revenue per customer (₹/month)</p>
-        <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-          Used for planning before there's enough real paying-customer data to compute this automatically —
-          ignored once real MRR/customer data is available.
-        </p>
-        <input
-          className="input" style={{ maxWidth: 200 }} type="number" min="0" placeholder="e.g. 1000"
-          value={assumedAvgRevenue} disabled={!isOwner}
-          onChange={(e) => setAssumedAvgRevenue(e.target.value)}
-        />
-      </div>
-
-      {isOwner ? (
-        <button className="btn-primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>
-      ) : (
-        <p className="muted">Only the Platform Owner can edit these figures.</p>
-      )}
-      {err && <p className="error" style={{ marginTop: 10 }}>{err}</p>}
-    </div>
-  );
-}
-
 // Platform Admin landing view. Built on /api/admin/signups (every sign-in,
 // including people who never set up a business) rather than the customers
 // list, so the sign-up -> business -> app -> paid drop-off is visible.
@@ -791,7 +747,7 @@ function daysUntil(iso) {
   return Math.ceil((new Date(iso).getTime() - Date.now()) / DAY_MS);
 }
 
-function PlatformDashboard({ isOwner }) {
+function PlatformDashboard({ isOwner, onOpenOrg }) {
   const [users, setUsers] = useState(null);
   const [customers, setCustomers] = useState([]);
   const [err, setErr] = useState("");
@@ -799,7 +755,6 @@ function PlatformDashboard({ isOwner }) {
   const [view, setView] = useState("new");
   const [search, setSearch] = useState("");
   const [selectedUser, setSelectedUser] = useState(null);
-  const [selectedCustomer, setSelectedCustomer] = useState(null);
 
   async function load() {
     setErr("");
@@ -892,7 +847,7 @@ function PlatformDashboard({ isOwner }) {
 
   function openUser(u) {
     const c = u.kind === "owner" ? customers.find((x) => x.id === u.uid) : null;
-    if (c) setSelectedCustomer(c);
+    if (c) onOpenOrg(c.id);
     else setSelectedUser(u);
   }
 
@@ -1013,12 +968,6 @@ function PlatformDashboard({ isOwner }) {
         )}
       </div>
 
-      {selectedCustomer && (
-        <CustomerDetailPanel
-          customer={selectedCustomer} isOwner={isOwner}
-          onClose={() => setSelectedCustomer(null)} onChanged={load}
-        />
-      )}
       {selectedUser && (
         <UserDetailModal
           user={selectedUser} isOwner={isOwner}
@@ -1027,7 +976,7 @@ function PlatformDashboard({ isOwner }) {
             const c = customers.find((x) => x.id === id);
             if (c) {
               setSelectedUser(null);
-              setSelectedCustomer(c);
+              onOpenOrg(c.id);
             }
           }}
           onDeleted={() => {
@@ -1167,7 +1116,7 @@ function UserDetailModal({ user: u, isOwner, onClose, onOpenBusiness, onDeleted 
         )}
         <div className="row" style={{ justifyContent: "space-between", marginTop: 16, gap: 8 }}>
           {isOwner && !showDelete ? (
-            <button className="btn-small" style={{ color: "var(--red)", borderColor: "#fca5a5" }} onClick={() => setShowDelete(true)}>Delete user…</button>
+            <button className="btn-small" style={{ color: "var(--red)", borderColor: "#fca5a5" }} onClick={() => setShowDelete(true)}>Close customer account…</button>
           ) : (
             <span />
           )}
@@ -1223,109 +1172,6 @@ function AuditLogsPanel() {
           </table>
         </div>
       )}
-    </div>
-  );
-}
-
-function PlatformAdminsManager({ isOwner }) {
-  const [admins, setAdmins] = useState(null);
-  const [err, setErr] = useState("");
-  const [newEmail, setNewEmail] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [actingUid, setActingUid] = useState(null);
-
-  async function load() {
-    try {
-      const d = await api("/api/admin/platform-admins", "GET");
-      setAdmins(d.admins || []);
-    } catch (e) {
-      setErr(e.message);
-      setAdmins([]);
-    }
-  }
-
-  useEffect(() => {
-    load();
-  }, []);
-
-  async function createAdmin(e) {
-    e.preventDefault();
-    if (!newEmail.trim()) return;
-    setBusy(true);
-    setErr("");
-    try {
-      await api("/api/admin/platform-admins", "POST", { action: "create", email: newEmail.trim() });
-      setNewEmail("");
-      await load();
-    } catch (e2) {
-      setErr(e2.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function toggle(a) {
-    const action = a.status === "disabled" ? "reactivate" : "disable";
-    if (action === "disable" && !confirm(`Disable Platform Admin access for ${a.email}?`)) return;
-    setActingUid(a.uid);
-    setErr("");
-    try {
-      await api("/api/admin/platform-admins", "POST", { action, uid: a.uid });
-      await load();
-    } catch (e) {
-      setErr(e.message);
-    } finally {
-      setActingUid(null);
-    }
-  }
-
-  if (admins === null) return <p className="muted">Loading…</p>;
-
-  return (
-    <div>
-      {err && <p className="error" style={{ marginBottom: 12 }}>{err}</p>}
-
-      {isOwner && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <h3 style={{ fontSize: 15, marginBottom: 10 }}>Add a backup Platform Admin</h3>
-          <p className="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>
-            They must already have signed in to Bizzux at least once with this email. Platform Admins can manage the
-            platform but can never create or remove other Platform Admins, and can never become Platform Owner.
-          </p>
-          <form onSubmit={createAdmin} className="row" style={{ gap: 10 }}>
-            <input
-              className="input" type="email" placeholder="teammate@bizzux.com" value={newEmail}
-              onChange={(e) => setNewEmail(e.target.value)} style={{ maxWidth: 320 }} required
-            />
-            <button className="btn-primary-sm" disabled={busy}>{busy ? "Adding…" : "Add Platform Admin"}</button>
-          </form>
-        </div>
-      )}
-
-      <div className="card">
-        <table className="table">
-          <thead>
-            <tr><th>Email</th><th>Role</th><th>Status</th><th>Added by</th><th></th></tr>
-          </thead>
-          <tbody>
-            {admins.map((a) => (
-              <tr key={a.uid}>
-                <td>{a.email}</td>
-                <td>{a.role === "OWNER" ? "Platform Owner" : "Platform Admin"}</td>
-                <td><span className={"status-pill " + (a.status === "disabled" ? "expired" : "active")}>{a.status}</span></td>
-                <td>{a.createdBy}</td>
-                <td>
-                  {isOwner && a.role !== "OWNER" && (
-                    <button className="link-btn danger" onClick={() => toggle(a)} disabled={actingUid === a.uid}>
-                      {actingUid === a.uid ? "Working…" : a.status === "disabled" ? "Reactivate" : "Disable"}
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
     </div>
   );
 }
@@ -1677,494 +1523,6 @@ const APP_USAGE_LABELS = {
   projects: "Projects",
 };
 
-const DETAIL_TABS = [["account", "Account"], ["team", "Team"], ["activity", "Shop activity"]];
-
-// The "click a user, see everything" panel — Account/Team/Shop activity
-// tabs replace what used to be scattered across separate popups (View org
-// admins, View Shop activity, Extend trial, Mark paid, Set password),
-// modeled on how tools like Microsoft 365 admin center show one person's
-// full picture in a single slide-over instead of a dropdown of one-off
-// actions. Quick actions live inline per tab instead of a "⋯" menu.
-function CustomerDetailPanel({ customer, isOwner, onClose, onChanged }) {
-  const [tab, setTab] = useState("account");
-  const [admins, setAdmins] = useState(null);
-  const [activity, setActivity] = useState(null);
-  const [activityErr, setActivityErr] = useState("");
-  const [err, setErr] = useState("");
-  const [busyUid, setBusyUid] = useState(null);
-  const [showExtend, setShowExtend] = useState(false);
-  const [showMarkPaid, setShowMarkPaid] = useState(false);
-  const [showSetPassword, setShowSetPassword] = useState(false);
-  const [guestSeatsInput, setGuestSeatsInput] = useState(customer.guestSeats || 0);
-  const [savingGuestSeats, setSavingGuestSeats] = useState(false);
-  const [openingApp, setOpeningApp] = useState(null);
-  const [showDelete, setShowDelete] = useState(false);
-  const [showFree, setShowFree] = useState(false);
-  const isFree = customer.billing === "complimentary";
-
-  async function endFree() {
-    if (!confirm("End this free license? They'll get 7 days of trial to choose a paid plan.")) return;
-    try {
-      await api("/api/admin/customers", "POST", { action: "endFree", id: customer.id });
-      onChanged && onChanged();
-      onClose();
-    } catch (e) {
-      setErr(e.message);
-    }
-  }
-
-  async function loadAdmins() {
-    try {
-      const d = await api(`/api/admin/customers?id=${customer.id}`, "GET");
-      setAdmins(d.admins || []);
-    } catch (e) {
-      setErr(e.message);
-    }
-  }
-  useEffect(() => {
-    loadAdmins();
-    (async () => {
-      try {
-        setActivity(await api(`/api/admin/customer-activity?id=${customer.id}`, "GET"));
-      } catch (e) {
-        // Kept to the Shop activity tab. A Bizzux Business hiccup (e.g. a
-        // missing Firestore index, whose raw message is a very long URL)
-        // shouldn't cover the Account tab everyone lands on.
-        console.error("Shop activity failed:", e);
-        setActivityErr("Couldn't load Bizzux Business activity right now. Try again in a few minutes.");
-      }
-    })();
-  }, [customer.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function revokeSessions(uid) {
-    if (!confirm("Sign this person out of every device right now?")) return;
-    setBusyUid(uid);
-    try {
-      await api("/api/admin/customers", "POST", { action: "revokeSessions", uid });
-    } catch (e) {
-      setErr(e.message);
-    }
-    setBusyUid(null);
-  }
-
-  async function toggleRequire2fa(uid, required) {
-    setBusyUid(uid);
-    try {
-      await api("/api/admin/two-factor", "POST", { uid, required });
-      await loadAdmins();
-    } catch (e) {
-      setErr(e.message);
-    }
-    setBusyUid(null);
-  }
-
-  async function toggleSuspend() {
-    const suspending = customer.status !== "suspended";
-    if (!confirm(suspending ? `Suspend ${customer.email}? They'll immediately lose access to every Bizzux app.` : `Reactivate ${customer.email}?`)) return;
-    try {
-      await api("/api/admin/customers", "POST", { action: suspending ? "suspend" : "reactivate", id: customer.id });
-      onChanged && onChanged();
-      onClose();
-    } catch (e) {
-      setErr(e.message);
-    }
-  }
-
-  async function resetPasswordEmail() {
-    if (!confirm(`Email a password reset link to ${customer.email}?`)) return;
-    try {
-      await api("/api/admin/customers", "POST", { action: "resetPassword", id: customer.id });
-      alert("Reset email sent.");
-    } catch (e) {
-      setErr(e.message);
-    }
-  }
-
-  async function openAsOrg(label, endpoint) {
-    setOpeningApp(label);
-    setErr("");
-    try {
-      const sep = endpoint.includes("?") ? "&" : "?";
-      const d = await api(`${endpoint}${sep}asOrg=${customer.id}`, "GET");
-      window.open(d.url, "_blank", "noopener,noreferrer");
-    } catch (e) {
-      setErr(e.message);
-    } finally {
-      setOpeningApp(null);
-    }
-  }
-
-  async function saveGuestSeats() {
-    setSavingGuestSeats(true);
-    try {
-      await api("/api/admin/customers", "POST", { action: "setGuestSeats", id: customer.id, guestSeats: Number(guestSeatsInput) });
-      onChanged && onChanged();
-    } catch (e) {
-      setErr(e.message);
-    } finally {
-      setSavingGuestSeats(false);
-    }
-  }
-
-  return (
-    <>
-      {showDelete && (
-        <div className="modal-overlay" style={{ zIndex: 1100 }} onClick={() => setShowDelete(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560, width: "100%" }}>
-            <DeleteUserPanel
-              initialEmail={customer.email}
-              onDeleted={() => {
-                onChanged && onChanged();
-                onClose();
-              }}
-            />
-            <div className="row" style={{ justifyContent: "flex-end", marginTop: 12 }}>
-              <button type="button" className="btn-outline-dark" onClick={() => setShowDelete(false)}>Close</button>
-            </div>
-          </div>
-        </div>
-      )}
-      <div className="modal-overlay" onClick={onClose}>
-        <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640, width: "100%" }}>
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-            <div>
-              <h2 style={{ marginBottom: 2 }}>{customer.organizationName || customer.email}</h2>
-              <p className="muted" style={{ margin: 0, fontSize: 13 }}>{customer.email}</p>
-            </div>
-            <span className={"status-pill " + (customer.status === "suspended" ? "expired" : customer.status || "trial")}>
-              {customer.status || "trial"}
-            </span>
-          </div>
-
-          <div className="admin-tabs" role="tablist" style={{ marginTop: 14, marginBottom: 14 }}>
-            {DETAIL_TABS.map(([id, label]) => (
-              <button
-                key={id} type="button" role="tab" aria-selected={tab === id}
-                className={"admin-tab" + (tab === id ? " active" : "")}
-                onClick={() => setTab(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {err && <p className="error" style={{ overflowWrap: "anywhere" }}>{err}</p>}
-
-          {tab === "account" && (
-            <div>
-              <div className="row" style={{ gap: 22, flexWrap: "wrap", marginBottom: 16 }}>
-                <div><div className="label">Plan</div><div style={{ fontWeight: 700, fontSize: 13.5 }}>{customer.planName || "N/A"}</div></div>
-                <div><div className="label">Signed up</div><div style={{ fontWeight: 700, fontSize: 13.5 }}>{customer.createdAt ? new Date(customer.createdAt).toLocaleDateString() : "N/A"}</div></div>
-                <div><div className="label">Last login</div><div style={{ fontWeight: 700, fontSize: 13.5 }}>{timeAgo(customer.lastLoginAt)}</div></div>
-                <div><div className="label">Trial ends</div><div style={{ fontWeight: 700, fontSize: 13.5 }}>{customer.status === "trial_pending" ? "Not started (phone not verified)" : customer.trialEndDate ? new Date(customer.trialEndDate).toLocaleDateString() : "N/A"}</div></div>
-                {customer.subscription && (
-                  <div>
-                    <div className="label">Locked-in price</div>
-                    <div style={{ fontWeight: 700, fontSize: 13.5 }}>
-                      {customer.subscription.quantity} user{customer.subscription.quantity === 1 ? "" : "s"} × ₹{Number(customer.subscription.unitPrice).toLocaleString("en-IN")} = ₹{Number(customer.subscription.totalPrice).toLocaleString("en-IN")}/{customer.subscription.billingCycle === "year" ? "year" : "month"}
-                    </div>
-                    <div className="muted" style={{ fontSize: 11.5 }}>
-                      Since {customer.subscription.agreedAt ? new Date(customer.subscription.agreedAt).toLocaleDateString() : "—"}
-                      {customer.subscription.listUnitPrice !== customer.subscription.unitPrice ? ` · list ₹${customer.subscription.listUnitPrice}` : ""}
-                      {customer.subscription.couponCode ? ` · code ${customer.subscription.couponCode}` : ""}
-                    </div>
-                  </div>
-                )}
-              </div>
-              {/* Sales follow-up context, from the "Set up your Bizzux account"
-                  onboarding wizard — why this trial exists and who to ask for
-                  when calling, not operational account state like the row above. */}
-              <div className="row" style={{ gap: 22, flexWrap: "wrap", marginBottom: 16 }}>
-                <div><div className="label">Job title</div><div style={{ fontWeight: 700, fontSize: 13.5 }}>{customer.jobTitle || "N/A"}</div></div>
-                <div><div className="label">Using it for</div><div style={{ fontWeight: 700, fontSize: 13.5, textTransform: "capitalize" }}>{customer.useCase || "N/A"}</div></div>
-                <div><div className="label">Employees</div><div style={{ fontWeight: 700, fontSize: 13.5 }}>{customer.employeeCount || "N/A"}</div></div>
-                <div><div className="label">Business type</div><div style={{ fontWeight: 700, fontSize: 13.5, textTransform: "capitalize" }}>{customer.businessType || "N/A"}</div></div>
-              </div>
-              {/* Grouped by what they do, so the panel reads as a set of
-                  options rather than one long run of links. */}
-              <div style={{ paddingTop: 16, borderTop: "1px solid var(--line)" }}>
-                <div className="label" style={{ marginBottom: 8 }}>Subscription</div>
-                {isFree && (
-                  <div style={{ background: "#ecfdf5", border: "1px solid #a7f3d0", borderRadius: 10, padding: 10, fontSize: 13, marginBottom: 10 }}>
-                    <strong>Free license</strong> · {customer.planName || "plan"} · {freeReasonLabel(customer.compReason)} ·{" "}
-                    {customer.compUntil ? "until " + new Date(customer.compUntil).toLocaleDateString() : "no end date"}
-                    {customer.compNote && <div className="muted" style={{ marginTop: 4 }}>{customer.compNote}</div>}
-                  </div>
-                )}
-                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                  {!isFree && <button className="btn-small" onClick={() => setShowExtend(true)}>Extend trial</button>}
-                  <button className="btn-small" onClick={() => setShowMarkPaid(true)}>Mark as paid</button>
-                  {isOwner && (
-                    <button className="btn-small" onClick={() => setShowFree(true)}>{isFree ? "Change free license" : "Give free license"}</button>
-                  )}
-                  {isOwner && isFree && <button className="btn-small" onClick={endFree}>End free license</button>}
-                </div>
-              </div>
-
-              <div style={{ marginTop: 18, paddingTop: 16, borderTop: "1px solid var(--line)" }}>
-                <div className="label" style={{ marginBottom: 8 }}>Sign-in &amp; security</div>
-                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                  <button className="btn-small" onClick={resetPasswordEmail}>Email a reset link</button>
-                  <button className="btn-small" onClick={() => setShowSetPassword(true)}>Set new password</button>
-                  <button className="btn-small" disabled={busyUid === customer.id} onClick={() => revokeSessions(customer.id)}>Sign out everywhere</button>
-                </div>
-              </div>
-
-              <div style={{ marginTop: 18, padding: 14, border: "1px solid #fecaca", background: "#fef2f2", borderRadius: 12 }}>
-                <div className="label" style={{ marginBottom: 4, color: "var(--red)" }}>Danger zone</div>
-                <p className="muted" style={{ fontSize: 12, marginBottom: 10 }}>
-                  Suspend blocks every app right away and can be undone. Delete removes the user for good.
-                </p>
-                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                  <button className="btn-small" style={{ borderColor: "#fca5a5", color: "var(--red)" }} onClick={toggleSuspend}>
-                    {customer.status === "suspended" ? "Reactivate" : "Suspend"}
-                  </button>
-                  {isOwner && (
-                    <button className="btn-small" style={{ background: "var(--red)", borderColor: "var(--red)", color: "#fff" }} onClick={() => setShowDelete(true)}>
-                      Delete user…
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div style={{ marginTop: 18, paddingTop: 16, borderTop: "1px solid var(--line)" }}>
-                <div className="label" style={{ marginBottom: 6 }}>Open apps as this organization</div>
-                <p className="muted" style={{ fontSize: 12, marginBottom: 8, maxWidth: 420 }}>
-                  Opens the app exactly as this organization's owner sees it, for support/troubleshooting. Every open is recorded in Audit Logs.
-                </p>
-                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                  {[
-                    { label: "Business", endpoint: "/api/shop-sso" },
-                    { label: "POS", endpoint: "/api/pos-sso" },
-                    { label: "Notes", endpoint: "/api/app-sso?app=notes" },
-                    { label: "Files", endpoint: "/api/app-sso?app=files" },
-                    { label: "Projects", endpoint: "/api/app-sso?app=projects" },
-                    { label: "Chat", endpoint: "/api/app-sso?app=chat" },
-                  ].map((a) => (
-                    <button
-                      key={a.label} className="btn-small" disabled={openingApp === a.label}
-                      onClick={() => openAsOrg(a.label, a.endpoint)}
-                    >
-                      {openingApp === a.label ? "Opening…" : a.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div style={{ marginTop: 18, paddingTop: 16, borderTop: "1px solid var(--line)" }}>
-                <div className="label" style={{ marginBottom: 6 }}>Bizzux Projects guest seats</div>
-                <p className="muted" style={{ fontSize: 12, marginBottom: 8, maxWidth: 420 }}>
-                  How many outside collaborators this org can have accepted across all its projects — 0 by default. Someone they invite can't accept until a seat is available here.
-                </p>
-                <div className="row" style={{ gap: 8 }}>
-                  <input
-                    type="number" min="0" step="1" className="input" style={{ width: 90 }}
-                    value={guestSeatsInput}
-                    onChange={(e) => setGuestSeatsInput(e.target.value)}
-                  />
-                  <button className="btn-small" disabled={savingGuestSeats} onClick={saveGuestSeats}>
-                    {savingGuestSeats ? "Saving…" : "Save"}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {tab === "team" && (
-            <div>
-              {admins === null && <p className="muted">Loading…</p>}
-              {admins && admins.map((a, i) => (
-                <div key={i} style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}>
-                  <div className="row" style={{ justifyContent: "space-between" }}>
-                    <span style={{ fontSize: 13.5 }}>{a.email}</span>
-                    <span className="status-pill active">{a.role}</span>
-                  </div>
-                  <div className="muted" style={{ fontSize: 12, marginTop: 2 }} title={a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString() : ""}>
-                    Last login: {timeAgo(a.lastLoginAt)} · 2FA: {a.twoFactorEnabled ? "on" : "off"}
-                  </div>
-                  {a.uid && (
-                    <div className="row" style={{ gap: 14, marginTop: 6, flexWrap: "wrap" }}>
-                      <button className="link-btn" disabled={busyUid === a.uid} onClick={() => revokeSessions(a.uid)}>Sign out of all devices</button>
-                      <label className="muted" style={{ fontSize: 12 }}>
-                        <input
-                          type="checkbox" checked={!!a.twoFactorRequired} disabled={busyUid === a.uid}
-                          onChange={(e) => toggleRequire2fa(a.uid, e.target.checked)} style={{ marginRight: 6 }}
-                        />
-                        Require 2FA
-                      </label>
-                    </div>
-                  )}
-                </div>
-              ))}
-              <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line)" }}>
-                <AddTeamMemberForm accountId={customer.id} onDone={loadAdmins} />
-              </div>
-            </div>
-          )}
-
-          {tab === "activity" && (
-            <div>
-              {activityErr && <p className="error">{activityErr}</p>}
-              {!activity && !activityErr && <p className="muted">Loading…</p>}
-              {activity && (
-                <>
-                  <p className="muted" style={{ marginTop: 0, marginBottom: 12, fontSize: 12.5 }}>
-                    Usage only — sales/purchase/expense amounts are never shown here.
-                  </p>
-                  <ActivityRow label="🧾 Sales" data={activity.sales} />
-                  <ActivityRow label="🛒 Purchases" data={activity.purchases} />
-                  <ActivityRow label="🧺 Expenses" data={activity.expenses} />
-                  <div className="row" style={{ marginTop: 14, gap: 6, flexWrap: "wrap" }}>
-                    {[["Menu", activity.usesMenu], ["Inventory", activity.usesInventory], ["Reservations", activity.usesReservations], ["CapEx", activity.usesCapex]].map(([label, used]) => (
-                      <span key={label} className={"status-pill " + (used ? "active" : "")} style={!used ? { opacity: 0.5 } : undefined}>
-                        {used ? "✓" : "—"} {label}
-                      </span>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          <div className="row" style={{ justifyContent: "flex-end", marginTop: 18 }}>
-            <button className="btn-outline-dark" onClick={onClose}>Close</button>
-          </div>
-        </div>
-      </div>
-
-      {showExtend && (
-        <ExtendTrialModal customer={customer} onClose={() => setShowExtend(false)} onExtended={async () => { setShowExtend(false); onChanged && onChanged(); }} />
-      )}
-      {showMarkPaid && (
-        <MarkPaidModal customer={customer} onClose={() => setShowMarkPaid(false)} onMarked={async () => { setShowMarkPaid(false); onChanged && onChanged(); }} />
-      )}
-      {showFree && (
-        <FreeLicenseModal
-          customer={customer} onClose={() => setShowFree(false)}
-          onDone={() => { setShowFree(false); onChanged && onChanged(); onClose(); }}
-        />
-      )}
-      {showSetPassword && (
-        <SetPasswordModal customer={customer} onClose={() => setShowSetPassword(false)} />
-      )}
-    </>
-  );
-}
-
-function CustomersList({ isOwner }) {
-  const [customers, setCustomers] = useState(null);
-  const [viewingDetail, setViewingDetail] = useState(null); // customer row, or null
-  const [err, setErr] = useState("");
-  const [search, setSearch] = useState("");
-
-  async function load() {
-    try {
-      const d = await api("/api/admin/customers", "GET");
-      setCustomers(d.customers || []);
-    } catch {
-      setCustomers([]);
-    }
-  }
-
-  useEffect(() => {
-    load();
-  }, []);
-
-  if (customers === null) return <p className="muted">Loading…</p>;
-
-  const q = search.trim().toLowerCase();
-  const filtered = q
-    ? customers.filter((c) =>
-        [c.organizationName, c.fullName, c.email, c.phone].some((v) => v && v.toLowerCase().includes(q))
-      )
-    : customers;
-
-  return (
-    <div className="card">
-      {err && <p className="error" style={{ marginBottom: 12 }}>{err}</p>}
-      <input
-        type="text"
-        className="input"
-        placeholder="Search by organization, owner, email or mobile…"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        style={{ marginBottom: 14, maxWidth: 360 }}
-      />
-      {customers.length === 0 && <p className="muted">No signups yet.</p>}
-      {customers.length > 0 && filtered.length === 0 && <p className="muted">No customers match "{search}".</p>}
-      {filtered.length > 0 && (
-        <div style={{ overflowX: "auto" }}>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Organization</th><th>Owner</th><th>Email</th><th>Mobile</th><th>Location</th>
-                <th>Signed up</th><th>Customer for</th><th>Last login</th><th>Status</th><th>Type</th><th>Plan</th><th>Apps used</th><th>Trial ends</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((c) => {
-                const usedKeys = Object.keys(c.appUsage || {});
-                return (
-                <tr key={c.id}>
-                  <td>
-                    <button type="button" className="link-btn" style={{ textAlign: "left" }} onClick={() => setViewingDetail(c)}>
-                      {c.organizationName || c.email}
-                    </button>
-                  </td>
-                  <td>{c.fullName || "N/A"}</td>
-                  <td>{c.email}</td>
-                  <td>{c.phone || "N/A"}</td>
-                  <td>
-                    {c.city || c.region ? (
-                      <>
-                        <div>{[c.city, c.region].filter(Boolean).join(", ")}</div>
-                        {c.country && <div className="muted" style={{ fontSize: 11.5 }}>{c.country}</div>}
-                      </>
-                    ) : (
-                      c.country || "N/A"
-                    )}
-                  </td>
-                  <td>{c.createdAt ? new Date(c.createdAt).toLocaleDateString() : "N/A"}</td>
-                  <td title={c.createdAt ? new Date(c.createdAt).toLocaleString() : ""}>{c.createdAt ? timeAgo(c.createdAt) : "N/A"}</td>
-                  <td title={c.lastLoginAt ? new Date(c.lastLoginAt).toLocaleString() : ""}>{timeAgo(c.lastLoginAt)}</td>
-                  <td>
-                    {c.billing === "complimentary" ? (
-                      <span className="status-pill active" style={{ background: "#ecfdf5", color: "#047857" }}>free</span>
-                    ) : (
-                      <span className={"status-pill " + (c.status === "suspended" || c.status === "closed" ? "expired" : c.status || "trial")}>{c.status || "trial"}</span>
-                    )}
-                  </td>
-                  <td>{c.customerType}</td>
-                  <td>{c.planName || "N/A"}</td>
-                  <td>
-                    {usedKeys.length === 0 ? (
-                      <span className="muted" style={{ fontSize: 12 }}>Not used yet</span>
-                    ) : (
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                        {usedKeys.map((k) => (
-                          <span key={k} className="status-pill active" style={{ fontSize: 11 }}>
-                            {APP_USAGE_LABELS[k] || k}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </td>
-                  <td>{c.trialEndDate ? new Date(c.trialEndDate).toLocaleDateString() : "N/A"}</td>
-                </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {viewingDetail && (
-        <CustomerDetailPanel customer={viewingDetail} isOwner={isOwner} onClose={() => setViewingDetail(null)} onChanged={load} />
-      )}
-    </div>
-  );
-}
-
 // Usage/engagement visibility ONLY — never the customer's actual sales,
 // purchase or expense amounts. See app/api/admin/customer-activity/route.js
 // and bizzux-shop's app/api/admin/activity/route.js for why: this answers
@@ -2350,6 +1708,7 @@ const TRIAL_UNITS = [
 function ExtendTrialModal({ customer, onClose, onExtended }) {
   const [amount, setAmount] = useState(1);
   const [unit, setUnit] = useState("weeks");
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -2360,9 +1719,13 @@ function ExtendTrialModal({ customer, onClose, onExtended }) {
       setError("Enter a positive amount");
       return;
     }
+    if (reason.trim().length < 3) {
+      setError("Enter a reason (it is recorded in the audit log)");
+      return;
+    }
     setBusy(true);
     try {
-      await api("/api/admin/customers", "POST", { action: "extendTrial", id: customer.id, amount: Number(amount), unit });
+      await api("/api/admin/customers", "POST", { action: "extendTrial", id: customer.id, amount: Number(amount), unit, reason: reason.trim() });
       onExtended();
     } catch (e2) {
       setError(e2.message);
@@ -2394,9 +1757,13 @@ function ExtendTrialModal({ customer, onClose, onExtended }) {
               ))}
             </select>
           </div>
-          <p className="muted" style={{ fontSize: 12, marginBottom: 16 }}>
+          <p className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
             Extends from today if the trial already ended, or adds on top of the current end date if it hasn't.
           </p>
+          <div style={{ marginBottom: 16 }}>
+            <label className="label">Reason * (recorded in the audit log)</label>
+            <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Customer evaluating with their team" />
+          </div>
           <div className="row" style={{ justifyContent: "flex-end" }}>
             <button type="button" className="btn-outline-dark" onClick={onClose}>Cancel</button>
             <button className="btn-primary" disabled={busy}>{busy ? "Extending…" : "Extend"}</button>
@@ -2573,6 +1940,7 @@ function MarkPaidModal({ customer, onClose, onMarked }) {
   const [users, setUsers] = useState(1);
   const [unitPrice, setUnitPrice] = useState("");
   const [notes, setNotes] = useState("");
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -2583,11 +1951,15 @@ function MarkPaidModal({ customer, onClose, onMarked }) {
       setError("Choose a plan");
       return;
     }
+    if (reason.trim().length < 3) {
+      setError("Enter a reason (it is recorded in the audit log)");
+      return;
+    }
     setBusy(true);
     try {
       await api("/api/admin/customers", "POST", {
         action: "markPaid", id: customer.id, planId: optionId, billingCycle: cycle, quantity: Number(users) || 1,
-        unitPrice: unitPrice === "" ? undefined : Number(unitPrice), notes,
+        unitPrice: unitPrice === "" ? undefined : Number(unitPrice), notes, reason: reason.trim(),
       });
       onMarked();
     } catch (e2) {
@@ -2616,6 +1988,10 @@ function MarkPaidModal({ customer, onClose, onMarked }) {
               className="input" value={notes} onChange={(e) => setNotes(e.target.value)}
               placeholder="e.g. Cash collected by field agent, receipt #1234"
             />
+          </div>
+          <div style={{ marginBottom: 16 }}>
+            <label className="label">Reason * (recorded in the audit log)</label>
+            <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Bank transfer received 17 Oct" />
           </div>
           <div className="row" style={{ justifyContent: "flex-end" }}>
             <button type="button" className="btn-outline-dark" onClick={onClose}>Cancel</button>

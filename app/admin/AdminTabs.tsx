@@ -13,6 +13,7 @@ import AdminCustomersPanel from "@/components/AdminCustomersPanel";
 import AdminReviewsPanel from "@/components/AdminReviewsPanel";
 import AdminLicensesPanel from "@/components/AdminLicensesPanel";
 import AdminBlogPanel from "@/components/AdminBlogPanel";
+import AdminCompaniesPanel from "@/components/AdminCompaniesPanel";
 import { internalVersionLabel } from "@/lib/version";
 
 // Super Admin (SaaS) is the default/first tab, so SuperAdminPanel is
@@ -55,7 +56,7 @@ export default function AdminTabs() {
   const { user, me } = useMe();
   const isSuper = me ? me.superAdmin === true : null; // null = checking role
   const isAccountAdmin = me?.isAccountAdmin === true;
-  const [tab, setTab] = useState<"saas" | "career" | "analytics" | "team" | "customers" | "reviews" | "licenses" | "blog">("saas");
+  const [tab, setTab] = useState<"saas" | "career" | "analytics" | "team" | "customers" | "reviews" | "licenses" | "blog" | "companies">("saas");
   const [apps, setApps] = useState<Application[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -120,6 +121,26 @@ export default function AdminTabs() {
     );
   }
 
+  // Customer Support Agents and Billing Administrators (platformAdmins roles
+  // beyond Owner/Admin) get only the Organizations workspace; SuperAdminPanel
+  // renders that limited view. Every other admin tab and API stays Owner/Admin.
+  const staffRole = !!me && me.superAdmin !== true && !!me.platformRole && me.platformRole !== "OWNER" && me.platformRole !== "ADMIN";
+  if (staffRole) {
+    return (
+      <>
+        <Nav />
+        <section className="pt-4 pb-6 bg-slate-50 min-h-[45vh]">
+          <div className="max-w-6xl mx-auto px-6">
+            <h1 className="text-xl font-bold mb-3">Organizations</h1>
+            <div className="bzx-app" style={{ minHeight: 0, background: "transparent" }}>
+              <SuperAdminPanel />
+            </div>
+          </div>
+        </section>
+      </>
+    );
+  }
+
   if (!isSuper) {
     return (
       <div>
@@ -138,7 +159,7 @@ export default function AdminTabs() {
       <div className="max-w-6xl mx-auto px-6">
         <div className="flex items-center justify-between gap-4 mb-3 flex-wrap">
           <div>
-            <h1 className="text-xl font-bold">Super Admin</h1>
+            <h1 className="text-xl font-bold">Platform Admin</h1>
             <p className="text-sm text-slate-500">
               {tab === "saas" ? "Bizzux SaaS platform" :
                tab === "career" ? `${apps.length} career application${apps.length === 1 ? "" : "s"}` :
@@ -147,6 +168,7 @@ export default function AdminTabs() {
                tab === "reviews" ? "Public reviews submitted from the About page" :
                tab === "licenses" ? "Bizzux Screen Recorder license keys" :
                tab === "blog" ? "Posts shown on bizzux.com/resources" :
+               tab === "companies" ? "Provision companies, users and application access" :
                "Subscriptions and revenue across every organization"}
             </p>
           </div>
@@ -158,7 +180,7 @@ export default function AdminTabs() {
             className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${tab === "saas" ? "bg-gradient-to-r from-brand-tealDark to-brand-blueDark text-white shadow-sm" : "text-slate-800"}`}
             onClick={() => setTab("saas")}
           >
-            Super Admin (SaaS)
+            Platform Admin (SaaS)
           </button>
           <button
             className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${tab === "career" ? "bg-gradient-to-r from-brand-tealDark to-brand-blueDark text-white shadow-sm" : "text-slate-800"}`}
@@ -201,6 +223,12 @@ export default function AdminTabs() {
             onClick={() => setTab("blog")}
           >
             Blog
+          </button>
+          <button
+            className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${tab === "companies" ? "bg-gradient-to-r from-brand-tealDark to-brand-blueDark text-white shadow-sm" : "text-slate-800"}`}
+            onClick={() => setTab("companies")}
+          >
+            Companies
           </button>
           </div>
           </div>
@@ -314,6 +342,8 @@ export default function AdminTabs() {
         {tab === "licenses" && <AdminLicensesPanel />}
 
         {tab === "blog" && <AdminBlogPanel />}
+
+        {tab === "companies" && <AdminCompaniesPanel />}
       </div>
       </section>
     </>

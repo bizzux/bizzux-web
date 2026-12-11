@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { updatePassword, onAuthStateChanged } from "firebase/auth";
+import { updatePassword, signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import Nav from "@/components/Nav";
 import { useMe } from "@/lib/useMe";
+import { currentNext, withNext } from "@/lib/safeNext";
 
 // Forced first-login password change for admin-created logins (Create
 // Business Login, or an admin-created team member — see
@@ -20,9 +21,10 @@ export default function ChangePasswordPage() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [codes, setCodes] = useState(null);
 
   useEffect(() => {
-    if (user === null) router.push("/sign-in");
+    if (user === null) router.push(withNext("/sign-in"));
   }, [user, router]);
 
   useEffect(() => {
@@ -36,10 +38,41 @@ export default function ChangePasswordPage() {
     if (password !== confirm) { setError("Passwords don't match."); return; }
     setBusy(true);
     try {
-      await updatePassword(auth.currentUser, password);
       const token = await auth.currentUser.getIdToken();
+      if (!auth.currentUser.email) {
+        // Username login: no Firebase password provider, so the server
+        // changes the hash and revokes the session; sign in again.
+        const r = await fetch("/api/auth/username-change-password", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+          body: JSON.stringify({ password }),
+        });
+        if (!r.ok) {
+          const d = await r.json().catch(() => ({}));
+          setError(d.error || "Couldn't update your password. Please try again.");
+          setBusy(false);
+          return;
+        }
+        const d = await r.json().catch(() => ({}));
+        if (d.recoveryCodes) {
+          // Shown once; the user signs in again after saving them.
+          setCodes(d.recoveryCodes);
+          setBusy(false);
+          return;
+        }
+        await signOut(auth);
+        router.push(withNext("/sign-in"));
+        return;
+      }
+      await updatePassword(auth.currentUser, password);
       await fetch("/api/change-password", { method: "POST", headers: { Authorization: "Bearer " + token } });
-      router.push("/dashboard");
+      // With a "next" (e.g. an invitation), take the same two-step steps sign-in would before going there;
+      // without one, /dashboard's own guard handles them as before.
+      const next = currentNext();
+      router.push(!next ? "/dashboard"
+        : me?.twoFactorRequired && !me?.twoFactorEnabled ? withNext("/setup-2fa", next)
+        : me?.twoFactorEnabled && sessionStorage.getItem("2fa_verified") !== "true" ? withNext("/verify-2fa", next)
+        : next);
     } catch (err) {
       // A password change this sensitive can ask Firebase to re-verify a
       // very recent sign-in — happens if this page is reached a while
@@ -51,6 +84,32 @@ export default function ChangePasswordPage() {
       }
       setBusy(false);
     }
+  }
+
+  if (codes) {
+    return (
+      <>
+        <Nav />
+        <div className="min-h-[70vh] flex items-center justify-center px-6 py-16 bg-slate-50">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-sm border border-slate-100 p-8">
+            <h1 className="text-2xl font-bold mb-2">Save your recovery codes</h1>
+            <p className="text-slate-600 text-sm mb-4">
+              Your account has no email, so these one-time codes are the only way to reset your own password if you forget it.
+              Write them down and keep them private. They are shown once.
+            </p>
+            <div className="grid grid-cols-2 gap-2 font-mono text-sm bg-slate-50 rounded-lg p-4 mb-4">
+              {codes.map((c) => <span key={c}>{c}</span>)}
+            </div>
+            <button
+              className="w-full h-11 rounded-full bg-gradient-to-r from-brand-tealDark to-brand-blueDark text-white text-sm font-semibold"
+              onClick={async () => { await signOut(auth); router.push("/sign-in"); }}
+            >
+              I've saved them. Sign in again
+            </button>
+          </div>
+        </div>
+      </>
+    );
   }
 
   return (

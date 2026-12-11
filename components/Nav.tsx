@@ -11,6 +11,7 @@ import { roleLabel } from "@/lib/roleLabel";
 import LiveClock from "@/components/LiveClock";
 import AppLauncher from "@/components/AppLauncher";
 import AccountSwitcher from "@/components/AccountSwitcher";
+import LinkRequestsBanner from "@/components/LinkRequestsBanner";
 
 // "All apps" sits first, right next to the logo, on every page. The rest
 // are the marketing tabs, always shown, signed in or not, so the menu bar
@@ -160,7 +161,7 @@ export default function Nav() {
   // Admins never see this row at all (see the `!isSuper &&` guard below),
   // so there's no overlap with their own Super Admin button.
   const navLinks = me?.isAccountAdmin
-    ? [links[0], { href: "/team", label: "Admin Center" }, ...links.slice(1)]
+    ? [links[0], { href: process.env.NEXT_PUBLIC_ADMIN_CENTER === "1" ? "/open-admin?to=/users" : "/team", label: "Admin Center" }, ...links.slice(1)]
     : links;
   // Same "who am I" wording used on Profile/Dashboard/Team's AccountTabs
   // badge (see lib/roleLabel.js) — repeated here so it's visible on every
@@ -256,7 +257,7 @@ export default function Nav() {
               className="inline-flex h-10 items-center justify-center rounded-full bg-gradient-to-r from-brand-tealDark to-brand-blueDark text-sm font-semibold px-5 hover:opacity-90 transition-opacity whitespace-nowrap"
               style={{ color: "#ffffff" }}
             >
-              Super Admin
+              Platform Admin
             </Link>
           )}
           {signedIn && (
@@ -338,7 +339,7 @@ export default function Nav() {
             {signedIn ? (
               <>
                 <Link href="/dashboard" onClick={closeMenu} className="py-1 text-sm font-medium text-ink">Profile</Link>
-                {isSuper && <Link href="/admin" onClick={closeMenu} className="py-1 text-sm font-medium text-ink">Super Admin</Link>}
+                {isSuper && <Link href="/admin" onClick={closeMenu} className="py-1 text-sm font-medium text-ink">Platform Admin</Link>}
                 {!isSuper && (
                   <Link
                     href="/contact"
@@ -372,6 +373,7 @@ export default function Nav() {
           </div>
         </div>
       )}
+      {signedIn && <LinkRequestsBanner />}
     </header>
   );
 }

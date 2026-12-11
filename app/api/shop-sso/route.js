@@ -2,9 +2,11 @@ import { NextResponse } from "next/server";
 import { requireUser, resolveAccount, resolvePlatformRole, adminDb } from "@/lib/firebaseAdmin";
 import { FieldValue } from "firebase-admin/firestore";
 import { appDenialFor } from "@/lib/firebaseAdmin";
+import { appEntitlementDenial } from "@/lib/appAccess";
 import { createHmac } from "crypto";
 import { CORS_HEADERS, corsPreflight } from "@/lib/cors";
 import { logAuditEvent } from "@/lib/audit";
+import { consumeGrantForOpen } from "@/lib/supportAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,15 +68,14 @@ export async function GET(req) {
       // (see below) that isn't tied to a specific person's identity, so
       // impersonation here is simpler: just point orgId at the chosen
       // organization instead of resolving the caller's own.
-      const platformRole = await resolvePlatformRole(c.uid, c.email);
-      if (!c.isSuper && !platformRole) throw { status: 403, message: "Platform admin access required" };
+      const platformRole = await resolvePlatformRole(c.uid, c.trustedEmail);
+      const staffRole = platformRole || (c.isSuper ? "OWNER" : null);
+      if (!staffRole) throw { status: 403, message: "Platform admin access required" };
       const orgSnap = await adminDb().doc("customers/" + asOrg).get();
       if (!orgSnap.exists) throw { status: 404, message: "Organization not found" };
-      await logAuditEvent({
-        action: "organization.impersonate_app_open", actor: c, targetType: "organization", targetId: asOrg,
-        details: { app: "juicechatjunction" },
-      });
-      const payload = { email: c.email, role: "super", orgId: asOrg, iat: Date.now() };
+      // Requires an approved, unexpired support-access grant (lib/supportAccess.js).
+      const grant = await consumeGrantForOpen({ actor: { ...c, platformRole: staffRole }, organizationId: asOrg, appKey: "business", grantId: new URL(req.url).searchParams.get("grant") });
+      const payload = { email: c.email, role: "super", orgId: asOrg, iat: Date.now(), exp: grant.expiresAtMs, sg: grant.id };
       const payloadB64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
       const sig = createHmac("sha256", secret).update(payloadB64).digest("hex");
       const token = payloadB64 + "." + sig;
@@ -133,10 +134,12 @@ export async function GET(req) {
         // platformAdmins before rejecting. Only reached once the cheap
         // trial check has already failed, so this extra Firestore read
         // never lands on the common case (an in-trial or paying customer).
-        const platformRole = await resolvePlatformRole(c.uid, c.email);
+        const platformRole = await resolvePlatformRole(c.uid, c.trustedEmail);
         if (platformRole !== "OWNER" && platformRole !== "ADMIN") throw denial;
         role = "super";
       } else {
+        const entitlementDenial = await appEntitlementDenial({ organizationId: acct.accountId, userId: c.uid, appId: "bizzux-business", isOwner: acct.isOwner });
+        if (entitlementDenial) throw entitlementDenial;
         role = acct.isOwner ? "owner" : PROFILE_TO_SHOP_ROLE[acct.profile] || "shopkeeper";
         // No per-plan tab limits any more: a paid App or Suite unlocks the
         // whole app. (The old plans/{id}.appAccess feature lists are no

@@ -4,17 +4,25 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   signInWithEmailAndPassword,
+  signInWithCustomToken,
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithRedirect,
   getRedirectResult,
 } from "firebase/auth";
 import { auth } from "@/lib/firebase";
+import { currentNext, withNext } from "@/lib/safeNext";
 import Link from "next/link";
 import Nav from "@/components/Nav";
 import { IconEye, IconEyeOff } from "@/components/Icons";
 import { COUNTRIES, DEFAULT_COUNTRY_ISO2, findCountry, phoneLengthLabel, phoneLengthShortLabel, isValidPhoneLength } from "@/lib/countryCodes";
+import { createJourneyTracker } from "@/lib/authJourneyClient";
+import { APP_VERSION } from "@/lib/version";
+
+// Login Journey Diagnostics (see lib/authJourney.js) — categories only, never credentials.
+const journey = createJourneyTracker({ app: "admin-center", buildVersion: APP_VERSION, getToken: () => auth.currentUser?.getIdToken() });
 import { BRAND_TAGLINE } from "@/lib/brand";
+import { isBizzuxId } from "@/lib/loginId";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -44,15 +52,38 @@ export default function LoginPage() {
   // resolves the pending sign-in here rather than at the click site.
   useEffect(() => {
     let cancelled = false;
+    // Coming back from Google, getRedirectResult + /api/claim + /api/me take
+    // a few seconds during which the form used to look idle (users clicked
+    // again). The flag set just before the redirect lets us show the busy
+    // state from the very first paint of the return trip.
+    let returning = false;
+    try { returning = sessionStorage.getItem("bzx:googleRedirect") === "1"; } catch {}
+    if (returning) setGoogleBusy(true);
     (async () => {
       try {
         const result = await getRedirectResult(auth);
         if (result && !cancelled) {
+          try { sessionStorage.removeItem("bzx:googleRedirect"); } catch {}
+          journey.track("OAUTH_CALLBACK_RECEIVED", { method: "google" });
+          journey.track("AUTH_SUCCEEDED", { method: "google" });
           setGoogleBusy(true);
           await afterAuth();
+          return;
+        }
+        if (!cancelled && returning) {
+          // Redirect came back without a result — release the form.
+          journey.track("OAUTH_CALLBACK_RECEIVED", { method: "google" });
+          journey.track("AUTH_FAILED", { method: "google", errorCategory: "redirect_failed" });
+          try { sessionStorage.removeItem("bzx:googleRedirect"); } catch {}
+          setGoogleBusy(false);
         }
       } catch (err) {
-        if (!cancelled) setError("That didn't go through. Mind giving it another try?");
+        try { sessionStorage.removeItem("bzx:googleRedirect"); } catch {}
+        journey.fail("AUTH_FAILED", err, { method: "google" });
+        if (!cancelled) {
+          setGoogleBusy(false);
+          setError("That didn't go through. Mind giving it another try?");
+        }
       }
     })();
     return () => {
@@ -81,14 +112,20 @@ export default function LoginPage() {
 
   async function afterAuth(extra) {
     const result = await claimAccount(extra);
+    journey.track("SESSION_INITIALIZED");
     if (result?.mustChangePassword) {
-      router.push("/change-password");
+      router.push(withNext("/change-password"));
     } else if (result?.twoFactorRequired && !result?.twoFactorEnabled) {
-      router.push("/setup-2fa");
+      router.push(withNext("/setup-2fa"));
     } else if (result?.twoFactorEnabled && sessionStorage.getItem("2fa_verified") !== "true") {
-      router.push("/verify-2fa");
+      router.push(withNext("/verify-2fa"));
     } else {
-      router.push((await isPlatformAdmin()) ? "/admin" : "/dashboard");
+      // /api/claim now reports platformRole itself; only fall back to a
+      // separate /api/me call if an older response didn't include it.
+      const role = result && "platformRole" in result ? result.platformRole : undefined;
+      const isAdmin = role !== undefined ? role === "OWNER" || role === "ADMIN" : await isPlatformAdmin();
+      journey.track("APP_ACCESS_GRANTED");
+      router.push(currentNext() || (isAdmin ? "/admin" : "/dashboard"));
     }
   }
 
@@ -109,13 +146,19 @@ export default function LoginPage() {
   async function handleGoogleSignIn() {
     setError("");
     setGoogleBusy(true);
+    journey.track("LOGIN_STARTED", { method: "google" });
+    journey.track("AUTH_PROVIDER_SELECTED", { method: "google" });
     // Navigates away to Google and back — no popup involved, so nothing
     // here runs until the redirect-result effect above picks it up on
     // return. Only the (rare) synchronous failure to even start the
     // redirect lands in this catch.
     try {
+      try { sessionStorage.setItem("bzx:googleRedirect", "1"); } catch {}
+      journey.track("OAUTH_REDIRECT_STARTED", { method: "google" });
       await signInWithRedirect(auth, new GoogleAuthProvider());
     } catch (err) {
+      try { sessionStorage.removeItem("bzx:googleRedirect"); } catch {}
+      journey.fail("AUTH_FAILED", err, { method: "google" });
       setError("That didn't go through. Mind giving it another try?");
       setGoogleBusy(false);
     }
@@ -173,6 +216,8 @@ export default function LoginPage() {
       setBusy(true);
     }
 
+    const loginMethod = email.includes("@") ? "password" : "bizzux-id";
+    if (mode !== "signup") journey.track("LOGIN_STARTED", { method: loginMethod, subject: email });
     try {
       if (mode === "signup") {
         await createUserWithEmailAndPassword(auth, email, password);
@@ -201,10 +246,29 @@ export default function LoginPage() {
         }
         router.push("/dashboard");
       } else {
-        await signInWithEmailAndPassword(auth, email, password);
+        if (!email.includes("@") || isBizzuxId(email)) {
+          // Admin-provisioned username login (no email on the account): a short username or a Bizzux ID ("first.last@bizzux"); the server maps both to the same login.
+          const r = await fetch("/api/auth/username-login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username: email, password }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) {
+            journey.fail("AUTH_FAILED", r.status === 429 ? "too-many-requests" : "invalid-credential", { method: loginMethod, subject: email });
+            setError(d.error || "That didn't work. Double check your username and password and try again.");
+            setBusy(false);
+            return;
+          }
+          await signInWithCustomToken(auth, d.token);
+        } else {
+          await signInWithEmailAndPassword(auth, email, password);
+        }
+        journey.track("AUTH_SUCCEEDED", { method: loginMethod });
         await afterAuth();
       }
     } catch (err) {
+      if (mode !== "signup") journey.fail(auth.currentUser ? "SESSION_FAILED" : "AUTH_FAILED", err, { method: loginMethod, subject: email });
       if (mode === "signup" && err?.code === "auth/email-already-in-use") {
         setError("Looks like you already have an account with this email. Try signing in instead.");
       } else if (err?.code === "auth/user-disabled") {
@@ -229,21 +293,36 @@ export default function LoginPage() {
           full-viewport click-catcher above everything is the simplest way
           to freeze the whole page for that brief window. */}
       {(busy || googleBusy) && (
-        <div className="fixed inset-0 z-[999] cursor-wait" style={{ background: "transparent" }} aria-hidden="true" />
+        <div
+          className="fixed inset-0 z-[999] cursor-wait flex items-center justify-center"
+          style={{ background: googleBusy ? "rgba(255,255,255,0.85)" : "transparent" }}
+          role="status"
+          aria-live="polite"
+        >
+          {googleBusy && <span style={{ fontSize: 16, fontWeight: 600, color: "#0f172a" }}>Signing you in…</span>}
+        </div>
       )}
       <Nav />
-      <div className="login-wrap">
+      <div className="login-wrap login-v2">
       <div className="login-shell">
       <div className="login-aside">
-        <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", opacity: 0.9, marginBottom: 10 }}>{BRAND_TAGLINE}</div>
-        <h2>Run your business smarter, every day.</h2>
-        <p>One account for POS, inventory, expenses and profit. Start free, no card required.</p>
+        <div className="lv2-eyebrow">{BRAND_TAGLINE}</div>
+        <h2>{mode === "signup" ? <>Start free.<br />Ready to grow <span className="lv2-accent">today?</span></> : <>Welcome back.<br />Ready to grow <span className="lv2-accent">today?</span></>}</h2>
+        <p>One account for all your business apps — POS, inventory, projects, finance, HR, attendance and more. {mode === "signup" ? "Create your account and get started in minutes." : "Sign in and pick up right where you left off."}</p>
         <ul>
-          <li>Sales, inventory and expenses in one place</li>
-          <li>Multi-branch visibility as you grow</li>
+          <li>All your business apps in one login</li>
+          <li>Role-based access for your team</li>
+          <li>Secure and reliable platform</li>
           <li>Free 14-day trial, cancel anytime</li>
-          <li>Invite your team with role-based access</li>
         </ul>
+        <div className="lv2-hero" aria-hidden="true">
+          <img src="/images/hero-girl.webp" alt="" className="lv2-girl" />
+          <div className="lv2-note">Welcome back!<br />Log in and<br />get to work<br />smarter.</div>
+          <span className="lv2-chip lv2-chip-sales"><i style={{ background: "#2159d4" }} />Sales</span>
+          <span className="lv2-chip lv2-chip-inv"><i style={{ background: "#f97316" }} />Inventory</span>
+          <span className="lv2-chip lv2-chip-crm"><i style={{ background: "#12a695" }} />CRM</span>
+          <span className="lv2-chip lv2-chip-proj"><i style={{ background: "#7c3aed" }} />Projects</span>
+        </div>
       </div>
       <div className="login-card">
         <Link href="/" style={{ display: "block", marginBottom: 16 }}>
@@ -296,8 +375,8 @@ export default function LoginPage() {
           )}
 
           <div>
-            <label className="label">Email</label>
-            <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus={mode === "signin"} />
+            <label className="label">{mode === "signin" ? "Email or Bizzux ID" : "Email"}</label>
+            <input className="input" type={mode === "signin" ? "text" : "email"} autoCapitalize="none" placeholder={mode === "signin" ? "Email, or first.last@bizzux" : "Enter your email"} value={email} onChange={(e) => setEmail(e.target.value)} autoFocus={mode === "signin"} />
             {fieldErrors.email && <p className="field-error">{fieldErrors.email}</p>}
           </div>
 
@@ -306,6 +385,7 @@ export default function LoginPage() {
             <div className="password-field">
               <input
                 className="input" type={showPassword ? "text" : "password"}
+                placeholder={mode === "signin" ? "Enter your password" : "Create a password (8+ characters)"}
                 value={password} onChange={(e) => setPassword(e.target.value)}
               />
               <button
@@ -319,6 +399,9 @@ export default function LoginPage() {
               </button>
             </div>
             {fieldErrors.password && <p className="field-error">{fieldErrors.password}</p>}
+            {mode === "signin" && (
+              <p className="lv2-forgot"><Link href="/recover-password">Forgot password?</Link></p>
+            )}
           </div>
 
           {mode === "signup" && (
@@ -372,7 +455,7 @@ export default function LoginPage() {
           )}
 
           <button className="btn-primary" style={{ width: "100%" }} disabled={busy}>
-            {busy ? (mode === "signup" ? "Creating account…" : "Signing in…") : (mode === "signup" ? "Get started" : "Sign in")}
+            {busy ? (mode === "signup" ? "Creating account…" : "Signing in…") : (mode === "signup" ? "Get started" : "Sign in  →")}
           </button>
           {error && <p className="error">{error}</p>}
         </form>

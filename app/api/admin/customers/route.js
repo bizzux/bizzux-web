@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { safeSyncDirectory } from "@/lib/orgDirectory";
+import { requirePlatformPermission } from "@/lib/platformRoles";
 import { requirePlatformAdmin, adminAuth, adminDb, sendAuthEmail, generateTempPassword } from "@/lib/firebaseAdmin";
 import { logAuditEvent } from "@/lib/audit";
 import { findCountryByPhone } from "@/lib/countryCodes";
@@ -9,6 +11,22 @@ import { computeQuote } from "@/lib/pricingMath";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// Each action needs one platform permission (lib/platformRoles.js). Money and
+// access-affecting actions also need a recorded reason, enforced here on the
+// server (not just in the UI).
+const ACTION_PERMISSION = {
+  extendTrial: "subscription.manage", markPaid: "subscription.manage", setGuestSeats: "subscription.manage",
+  grantFree: "subscription.manage", endFree: "subscription.manage",
+  resetPassword: "organizations.manage", setPassword: "organizations.manage", revokeSessions: "organizations.manage",
+  suspend: "organizations.suspend", reactivate: "organizations.suspend",
+};
+const REASON_REQUIRED = new Set(["extendTrial", "markPaid", "setGuestSeats", "endFree", "suspend"]);
+function reasonFrom(body, required) {
+  const r = String(body.reason || "").trim();
+  if (required && r.length < 3) throw { status: 400, message: "A reason is required (it is recorded in the audit log)" };
+  return r ? r.slice(0, 300) : null;
+}
 
 const TRIAL_EXTEND_UNITS = ["days", "weeks", "months", "years"];
 
@@ -91,11 +109,70 @@ async function loadOrgAdmins(accountId, ownerEmail) {
   return admins;
 }
 
+// One customer row, shared by the full list and the single-row lookup used by
+// the Organizations details view.
+function toCustomerRow(id, data, lastLoginAt) {
+    // Prefer the country Vercel's edge saw at signup (accurate for every
+    // account, not just ones with a phone number) — falls back to the
+    // phone-code guess for accounts created before this was added.
+    const country = data.signupCountry || findCountryByPhone(data.phone)?.name || null;
+    const appUsage = data.appUsage || {};
+    return {
+      id: id,
+      email: data.email || "",
+      fullName: data.fullName || null,
+      organizationName: data.organizationName || data.companyName || null,
+      jobTitle: data.jobTitle || null,
+      useCase: data.useCase || null,
+      employeeCount: data.employeeCount || null,
+      businessType: data.businessType || null,
+      phone: data.phone || null,
+      country,
+      region: data.signupRegion || null,
+      city: data.signupCity || null,
+      status: data.status || "trial",
+      customerType: customerType(data),
+      planName: data.planName || null,
+      // The price this customer agreed to (App/Suite pricing only).
+      subscription: data.subscription
+        ? (({ planCode, displayName, appKey, billingCycle, quantity, unitPrice, listUnitPrice, totalPrice, currency, couponCode, agreedAt }) =>
+            ({ planCode, displayName, appKey, billingCycle, quantity, unitPrice, listUnitPrice, totalPrice, currency, couponCode, agreedAt }))(data.subscription)
+        : null,
+      createdAt: toIso(data.createdAt),
+      trialEndDate: toIso(data.trialEndDate),
+      lastLoginAt: lastLoginAt,
+      // { juicechatjunction: "2026-..." , notes: "2026-..." , ... } — every
+      // key that's ever had an SSO hand-off minted for it (see
+      // appUsage.<key> stamps in app-sso/route.js and shop-sso/route.js).
+      // Empty object means this account has never opened any app yet.
+      appUsage: Object.fromEntries(Object.entries(appUsage).map(([k, v]) => [k, toIso(v)])),
+      // Paid Bizzux Projects guest/collaborator seats this org has bought
+      // — see the "setGuestSeats" action below and bizzux-projects'
+      // lib/seats.js. Defaults to 0: no free guest seats.
+      guestSeats: Number(data.guestSeats) || 0,
+      // Free license (see grantFree below / lib/trial.js).
+      billing: data.billing || null,
+      compReason: data.compReason || null,
+      compUntil: toIso(data.compUntil),
+      compNote: data.compNote || null,
+    };
+}
+
 export async function GET(req) {
   try {
-    await requirePlatformAdmin(req);
-
-    const id = new URL(req.url).searchParams.get("id");
+    const params = new URL(req.url).searchParams;
+    // One customer (row/admins) needs only view permission; the full list stays Owner/Admin.
+    if (params.get("row") || params.get("id")) await requirePlatformPermission(req, "organizations.view");
+    else await requirePlatformAdmin(req);
+    const rowId = params.get("row");
+    if (rowId) {
+      const snap1 = await adminDb().doc("customers/" + rowId).get();
+      if (!snap1.exists) throw { status: 404, message: "Customer not found" };
+      let last = null;
+      try { const u = await adminAuth().getUser(rowId); last = u.metadata.lastSignInTime ? new Date(u.metadata.lastSignInTime).toISOString() : null; } catch { /* no sign-in account */ }
+      return NextResponse.json({ customer: toCustomerRow(rowId, snap1.data(), last) });
+    }
+    const id = params.get("id");
     if (id) {
       const snap = await adminDb().doc("customers/" + id).get();
       if (!snap.exists) throw { status: 404, message: "Customer not found" };
@@ -126,53 +203,7 @@ export async function GET(req) {
       }
     }
 
-    const customers = snap.docs.map((d) => {
-      const data = d.data();
-      // Prefer the country Vercel's edge saw at signup (accurate for every
-      // account, not just ones with a phone number) — falls back to the
-      // phone-code guess for accounts created before this was added.
-      const country = data.signupCountry || findCountryByPhone(data.phone)?.name || null;
-      const appUsage = data.appUsage || {};
-      return {
-        id: d.id,
-        email: data.email || "",
-        fullName: data.fullName || null,
-        organizationName: data.organizationName || data.companyName || null,
-        jobTitle: data.jobTitle || null,
-        useCase: data.useCase || null,
-        employeeCount: data.employeeCount || null,
-        businessType: data.businessType || null,
-        phone: data.phone || null,
-        country,
-        region: data.signupRegion || null,
-        city: data.signupCity || null,
-        status: data.status || "trial",
-        customerType: customerType(data),
-        planName: data.planName || null,
-        // The price this customer agreed to (App/Suite pricing only).
-        subscription: data.subscription
-          ? (({ planCode, displayName, appKey, billingCycle, quantity, unitPrice, listUnitPrice, totalPrice, currency, couponCode, agreedAt }) =>
-              ({ planCode, displayName, appKey, billingCycle, quantity, unitPrice, listUnitPrice, totalPrice, currency, couponCode, agreedAt }))(data.subscription)
-          : null,
-        createdAt: toIso(data.createdAt),
-        trialEndDate: toIso(data.trialEndDate),
-        lastLoginAt: lastLoginByUid.get(d.id) || null,
-        // { juicechatjunction: "2026-..." , notes: "2026-..." , ... } — every
-        // key that's ever had an SSO hand-off minted for it (see
-        // appUsage.<key> stamps in app-sso/route.js and shop-sso/route.js).
-        // Empty object means this account has never opened any app yet.
-        appUsage: Object.fromEntries(Object.entries(appUsage).map(([k, v]) => [k, toIso(v)])),
-        // Paid Bizzux Projects guest/collaborator seats this org has bought
-        // — see the "setGuestSeats" action below and bizzux-projects'
-        // lib/seats.js. Defaults to 0: no free guest seats.
-        guestSeats: Number(data.guestSeats) || 0,
-        // Free license (see grantFree below / lib/trial.js).
-        billing: data.billing || null,
-        compReason: data.compReason || null,
-        compUntil: toIso(data.compUntil),
-        compNote: data.compNote || null,
-      };
-    });
+    const customers = snap.docs.map((d) => toCustomerRow(d.id, d.data(), lastLoginByUid.get(d.id) || null));
     customers.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
     return NextResponse.json({ customers });
   } catch (e) {
@@ -182,8 +213,11 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
-    const c = await requirePlatformAdmin(req);
     const body = await req.json();
+    const perm = ACTION_PERMISSION[body.action];
+    if (!perm) throw { status: 400, message: "Unknown action" };
+    const c = await requirePlatformPermission(req, perm);
+    const reason = reasonFrom(body, REASON_REQUIRED.has(body.action));
 
     if (body.action === "extendTrial") {
       const id = String(body.id || "");
@@ -214,9 +248,10 @@ export async function POST(req) {
 
       await logAuditEvent({
         action: "customer.extend_trial", actor: c, targetType: "organization", targetId: id,
-        details: { amount, unit, newTrialEndDate: newEnd.toISOString() },
+        details: { amount, unit, reason, previousTrialEndDate: currentEnd ? currentEnd.toISOString() : null, newTrialEndDate: newEnd.toISOString() },
       });
 
+      await safeSyncDirectory(id);
       return NextResponse.json({ ok: true, trialEndDate: newEnd.toISOString() });
     }
 
@@ -315,7 +350,8 @@ export async function POST(req) {
           },
           { merge: true }
         );
-        await logAuditEvent({ action: "customer.free_license_end", actor: c, targetType: "organization", targetId: id, details: { graceDays: days } });
+        await logAuditEvent({ action: "customer.free_license_end", actor: c, targetType: "organization", targetId: id, details: { graceDays: days, reason, before: { compReason: snap.data().compReason || null, compUntil: snap.data().compUntil ? snap.data().compUntil.toDate().toISOString() : null } } });
+        await safeSyncDirectory(id);
         return NextResponse.json({ ok: true });
       }
 
@@ -343,6 +379,7 @@ export async function POST(req) {
         action: "customer.free_license_grant", actor: c, targetType: "organization", targetId: id,
         details: { planId: snapshot.planCode, planName: snapshot.displayName, users: snapshot.quantity, reason, until: compUntil ? compUntil.toDate().toISOString() : null, note },
       });
+      await safeSyncDirectory(id);
       return NextResponse.json({ ok: true });
     }
 
@@ -383,9 +420,10 @@ export async function POST(req) {
 
       await logAuditEvent({
         action: "customer.mark_paid", actor: c, targetType: "organization", targetId: id,
-        details: { planId: snapshot.planCode, planName: snapshot.displayName, users: snapshot.quantity, billingCycle: snapshot.billingCycle, unitPrice: snapshot.unitPrice, totalPrice: snapshot.totalPrice, notes },
+        details: { planId: snapshot.planCode, planName: snapshot.displayName, users: snapshot.quantity, billingCycle: snapshot.billingCycle, unitPrice: snapshot.unitPrice, totalPrice: snapshot.totalPrice, notes, reason, before: { status: snap.data().status || null, planId: snap.data().planId || null, planName: snap.data().planName || null } },
       });
 
+      await safeSyncDirectory(id);
       return NextResponse.json({ ok: true });
     }
 
@@ -406,7 +444,7 @@ export async function POST(req) {
       await ref.set({ guestSeats }, { merge: true });
       await logAuditEvent({
         action: "customer.set_guest_seats", actor: c, targetType: "organization", targetId: id,
-        details: { guestSeats },
+        details: { guestSeats, previousGuestSeats: Number(snap.data().guestSeats) || 0, reason },
       });
       return NextResponse.json({ ok: true });
     }
@@ -436,9 +474,11 @@ export async function POST(req) {
 
       await logAuditEvent({
         action: body.action === "suspend" ? "organization.suspend" : "organization.reactivate",
-        actor: c, targetType: "organization", targetId: id, details: { email: snap.data().email },
+        actor: c, targetType: "organization", targetId: id,
+        details: { email: snap.data().email, reason, fromStatus: snap.data().status || null },
       });
 
+      await safeSyncDirectory(id);
       return NextResponse.json({ ok: true });
     }
 

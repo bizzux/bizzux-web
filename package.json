@@ -8,6 +8,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "test:iam": "firebase emulators:exec --only auth,firestore --project demo-bizzux \"tsx --test --test-concurrency=1 test/adminNav.test.mjs test/adminPassword.test.mjs test/adminTable.test.mjs test/adminStaging.test.mjs test/adminPrefs.test.mjs test/membershipLifecycle.test.mjs test/userAdmin.test.mjs test/contacts.test.mjs test/authzPolicy.test.mjs test/authzOrg.test.mjs test/iamService.test.mjs test/iamAttendanceConsumer.test.mjs test/provisionedAccounts.test.mjs test/joinRequests.test.mjs test/linkRequests.test.mjs test/acceptanceOrgSwitch.test.mjs\"",
+    "test:health": "tsx --test test/businessHealth.test.mjs && firebase emulators:exec --only auth,firestore --project demo-bizzux \"tsx --test --test-concurrency=1 test/businessHealthRoute.test.mjs\"",
+    "test:authjourney": "firebase emulators:exec --only auth,firestore --project demo-bizzux \"tsx --test --test-concurrency=1 test/authJourney.test.mjs\"",
+    "test:orgs": "firebase emulators:exec --only auth,firestore --project demo-bizzux \"tsx --test --test-concurrency=1 test/orgProvisioning.test.mjs test/orgLifecycle.test.mjs test/orgContacts.test.mjs test/accessRoles.test.mjs test/platformFoundation.test.mjs test/phase3.test.mjs test/phase4.test.mjs test/phase5.test.mjs test/phase6.test.mjs\"",
     "test:licensing": "firebase emulators:exec --only firestore --project demo-bizzux \"tsx --test --test-concurrency=1 test/licensing.test.mjs test/licenseRoutes.test.mjs\""
   },
   "dependencies": {
@@ -25,7 +29,8 @@
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "resend": "^6.20.0",
-    "stripe": "^22.5.0"
+    "stripe": "^22.5.0",
+    "tz-lookup": "^6.1.25"
   },
   "devDependencies": {
     "@types/node": "^20.14.15",
@@ -34,6 +39,7 @@
     "autoprefixer": "^10.4.19",
     "postcss": "^8.4.40",
     "tailwindcss": "^3.4.7",
+    "tsx": "^4.23.15",
     "typescript": "^5.5.4"
   }
 }
