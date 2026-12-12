@@ -22,7 +22,7 @@ before(async () => {
 test("coupon route: shows the discounted price; bad codes get one generic answer", async () => {
   await L.saveCoupon({ db, code: "ROUTE95", percentOff: 95 });
   const ok = await coupon(post("/api/licenses/coupon", { code: "route95" }));
-  assert.equal(ok.status, 200); assert.deepEqual(await ok.json(), { code: "ROUTE95", percentOff: 95, listPrice: 99900, amount: 4995 });
+  assert.equal(ok.status, 200); assert.deepEqual(await ok.json(), { code: "ROUTE95", percentOff: 95, listPrice: 199900, amount: 9995 });
   for (const code of ["NOPE123", "", "x y"]) { const r = await coupon(post("/api/licenses/coupon", { code })); assert.equal(r.status, 400); assert.equal((await r.json()).code, "bad_coupon"); }
 });
 
@@ -30,12 +30,12 @@ test("checkout: the server charges the discounted amount, records the code, and 
   let checkout;
   try { checkout = (await import("../app/api/licenses/checkout/route.js")).POST; } catch { assert.fail("checkout route failed to load"); }
   const plain = await checkout(post("/api/licenses/checkout", { email: "p@example.com", amount: 1 }));
-  assert.equal(plain.status, 200); assert.equal((await plain.json()).amount, 99900); assert.equal(created.at(-1).amount, 99900);
+  assert.equal(plain.status, 200); assert.equal((await plain.json()).amount, 199900); assert.equal(created.at(-1).amount, 199900);
   const disc = await checkout(post("/api/licenses/checkout", { email: "d@example.com", coupon: "route95", amount: 1 }));
   assert.equal(disc.status, 200); const body = await disc.json();
-  assert.equal(body.amount, 4995); assert.equal(body.percentOff, 95); assert.equal(created.at(-1).amount, 4995); assert.equal(created.at(-1).notes.coupon, "ROUTE95");
+  assert.equal(body.amount, 9995); assert.equal(body.percentOff, 95); assert.equal(created.at(-1).amount, 9995); assert.equal(created.at(-1).notes.coupon, "ROUTE95");
   const order = (await db.doc("licenseOrders/" + body.orderId).get()).data();
-  assert.equal(order.amountInPaise, 4995); assert.equal(order.listPriceInPaise, 99900); assert.equal(order.couponCode, "ROUTE95");
+  assert.equal(order.amountInPaise, 9995); assert.equal(order.listPriceInPaise, 199900); assert.equal(order.couponCode, "ROUTE95");
   const before = created.length;
   const bad = await checkout(post("/api/licenses/checkout", { email: "b@example.com", coupon: "NOPE123" }));
   assert.equal(bad.status, 400); assert.equal((await bad.json()).code, "bad_coupon"); assert.equal(created.length, before, "no Razorpay order is created for a bad code");

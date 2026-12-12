@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { formatRupees } from "@/lib/money";
 
 declare global {
   interface Window {
@@ -23,9 +24,16 @@ function loadRazorpayScript(): Promise<boolean> {
 type Bought = { key: string; email: string; emailed: boolean };
 type Deal = { code: string; percentOff: number; listPrice: number; amount: number };
 
-const LIST_PRICE_PAISE = 99900;
-const rupees = (paise: number) => "₹" + (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 });
+function ShieldIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-emerald-600" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3z" />
+      <path d="M9 12l2 2 4-4" />
+    </svg>
+  );
+}
 
+// The purchase box inside the pricing card. The charged amount is always worked out on the server (lib/licenses.js).
 export default function BuyLicense() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
@@ -119,9 +127,9 @@ export default function BuyLicense() {
 
   if (bought) {
     return (
-      <div className="rounded-2xl border border-teal-200 bg-teal-50/60 p-6 text-center">
+      <div className="rounded-2xl border border-teal-200 bg-teal-50/60 p-5 text-center">
         <h3 className="text-lg font-bold mb-1">Thank you! Your licence key</h3>
-        <p className="font-mono text-xl font-extrabold tracking-wider my-4 select-all break-all">{bought.key}</p>
+        <p className="font-mono text-lg sm:text-xl font-extrabold tracking-wider my-4 select-all break-all">{bought.key}</p>
         <button
           type="button"
           onClick={async () => { await navigator.clipboard?.writeText(bought.key); setCopied(true); }}
@@ -136,59 +144,69 @@ export default function BuyLicense() {
           Download the app
         </a>
         <p className="text-xs text-slate-500 mt-3">Open the app, click “Licence…”, paste the key and press Activate.</p>
+        <p className="text-xs text-slate-500 mt-2">Not happy? You have 7 days to ask for a full refund at sales@bizzux.com.</p>
       </div>
     );
   }
 
   return (
     <div>
-      <form onSubmit={buy} className="flex flex-col sm:flex-row gap-3">
+      <form onSubmit={buy} className="space-y-3">
+        <label htmlFor="sr-email" className="sr-only">Email address for your key</label>
         <input
+          id="sr-email"
           type="email"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="Email address for your key"
-          aria-label="Email address for your key"
-          className="flex-1 rounded-full border border-slate-300 px-5 py-3 text-base outline-none focus:border-brand-teal"
+          autoComplete="email"
+          className="w-full rounded-xl border border-slate-300 px-4 py-3 text-base outline-none focus:border-brand-teal focus:ring-2 focus:ring-teal-100"
         />
         <button
           type="submit"
           disabled={busy}
-          className="rounded-full bg-brand-gradient text-white font-bold px-7 py-3 disabled:opacity-60"
+          className="w-full rounded-xl bg-brand-gradient text-white text-lg font-bold px-6 py-3.5 shadow-lg shadow-teal-900/10 transition hover:opacity-95 disabled:opacity-60"
         >
-          {busy ? "Opening payment…" : `Buy now · ${rupees(deal ? deal.amount : LIST_PRICE_PAISE)}`}
+          {busy ? "Opening payment…" : deal ? `Buy Now · ${formatRupees(deal.amount)}` : "Buy Now"}
         </button>
       </form>
-      <div className="mt-3 text-sm">
+
+      <p className="mt-3 flex items-center justify-center gap-2 text-sm font-semibold text-slate-700">
+        <ShieldIcon />
+        7-Day Money-Back Guarantee
+      </p>
+
+      {error && <p className="mt-3 text-sm font-semibold text-red-700" role="alert">{error}</p>}
+      <p className="mt-3 text-center text-xs text-slate-500">Secure payment by Razorpay (UPI, cards, netbanking).</p>
+
+      <div className="mt-4 text-sm">
         {!showCode && !deal && (
           <button type="button" onClick={() => setShowCode(true)} className="text-brand-blue font-semibold hover:underline">Have a discount code?</button>
         )}
         {(showCode || deal) && (
-          <form onSubmit={applyCode} className="flex flex-col sm:flex-row gap-3">
+          <form onSubmit={applyCode} className="flex flex-col sm:flex-row gap-2">
             <input
               value={code}
               onChange={(e) => { setCode(e.target.value); setDeal(null); setCodeMsg(""); }}
               placeholder="Discount code"
               aria-label="Discount code"
               autoCapitalize="characters"
-              className="flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm uppercase outline-none focus:border-brand-teal"
+              className="flex-1 rounded-xl border border-slate-300 px-4 py-2 text-sm uppercase outline-none focus:border-brand-teal"
             />
-            <button type="submit" className="rounded-full border border-slate-300 px-5 py-2 text-sm font-semibold hover:bg-slate-50">Apply</button>
+            <button type="submit" className="rounded-xl border border-slate-300 px-5 py-2 text-sm font-semibold hover:bg-slate-50">Apply</button>
           </form>
         )}
-        {deal && <p className="mt-2 font-semibold text-emerald-700">{deal.percentOff}% off applied: {rupees(deal.amount)} <span className="font-normal text-slate-500 line-through">{rupees(deal.listPrice)}</span></p>}
+        {deal && <p className="mt-2 font-semibold text-emerald-700">{deal.percentOff}% off applied: {formatRupees(deal.amount)} <span className="font-normal text-slate-500 line-through">{formatRupees(deal.listPrice)}</span></p>}
         {codeMsg && <p className="mt-2 font-semibold text-red-700" role="alert">{codeMsg}</p>}
       </div>
-      {error && <p className="mt-3 text-sm font-semibold text-red-700" role="alert">{error}</p>}
-      <p className="mt-3 text-xs text-slate-500">Secure payment by Razorpay (UPI, cards, netbanking). One payment, no subscription.</p>
 
-      <div className="mt-5 text-sm">
+      <div className="mt-4 text-sm">
         <button type="button" onClick={() => setLost(!lost)} className="text-brand-blue font-semibold hover:underline">
           Lost your key?
         </button>
         {lost && (
-          <form onSubmit={resend} className="mt-3 flex flex-col sm:flex-row gap-3">
+          <form onSubmit={resend} className="mt-3 flex flex-col sm:flex-row gap-2">
             <input
               type="email"
               required
@@ -196,9 +214,9 @@ export default function BuyLicense() {
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Email you used to buy"
               aria-label="Email you used to buy"
-              className="flex-1 rounded-full border border-slate-300 px-4 py-2 text-sm outline-none focus:border-brand-teal"
+              className="flex-1 rounded-xl border border-slate-300 px-4 py-2 text-sm outline-none focus:border-brand-teal"
             />
-            <button type="submit" className="rounded-full border border-slate-300 px-5 py-2 text-sm font-semibold hover:bg-slate-50">Email my key</button>
+            <button type="submit" className="rounded-xl border border-slate-300 px-5 py-2 text-sm font-semibold hover:bg-slate-50">Email my key</button>
           </form>
         )}
         {lostMsg && <p className="mt-2 text-slate-600">{lostMsg}</p>}

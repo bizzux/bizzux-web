@@ -27,7 +27,7 @@ LicenseDialog::LicenseDialog(bz::LicenseManager* mgr, QWidget* parent) : QDialog
     keyEd_ = new QLineEdit; keyEd_->setPlaceholderText("BSR-XXXX-XXXX-XXXX-XXXX"); keyEd_->setMaxLength(40);
     root->addWidget(keyEd_);
     auto* row = new QHBoxLayout; activateBtn_ = new QPushButton("Activate"); activateBtn_->setDefault(true);
-    buyBtn_ = new QPushButton("Buy a licence · ₹999"); row->addWidget(activateBtn_); row->addStretch(); row->addWidget(buyBtn_); root->addLayout(row);
+    buyBtn_ = new QPushButton("Buy a licence · ₹1,999"); row->addWidget(activateBtn_); row->addStretch(); row->addWidget(buyBtn_); root->addLayout(row);
 
     msgLbl_ = new QLabel; msgLbl_->setWordWrap(true); msgLbl_->setTextInteractionFlags(Qt::TextSelectableByMouse); root->addWidget(msgLbl_);
 
