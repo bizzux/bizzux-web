@@ -22,6 +22,7 @@ const FAQ = [
   ["What does “lifetime” include?", "One payment of ₹999 covers every 1.x version of the app. A future 2.0 may be a separate purchase."],
   ["How many PCs can I use it on?", "One key works on up to 2 PCs at the same time. You can free a PC from inside the app to move the key."],
   ["What do I need?", "A 64-bit PC with Windows 10 (version 1903 or later) or Windows 11."],
+  ["Can I record Netflix or other streaming services?", "No. Videos from Netflix, Prime Video, JioHotstar and similar services are copy-protected, so Windows records them as a black screen in every screen recorder, including this one. Everything else on your screen records normally: your own apps, websites, presentations and videos that aren't copy-protected."],
   ["I lost my key.", "Use “Lost your key?” in the purchase box above and we will email it to the address you bought with."],
 ];
 
