@@ -6,6 +6,8 @@ import crypto from "node:crypto";
 const rsa = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
 process.env.FIREBASE_SERVICE_ACCOUNT = JSON.stringify({ type: "service_account", project_id: "demo-bizzux", client_email: "t@demo-bizzux.iam.gserviceaccount.com", private_key: rsa.privateKey.export({ type: "pkcs8", format: "pem" }) });
 process.env.RAZORPAY_KEY_ID = "rzp_test_stub"; process.env.RAZORPAY_KEY_SECRET = "stub_secret";
+// Checkout now refuses to take orders unless licence signing works (fail closed), so these tests need a signing key too.
+process.env.LICENSE_SIGNING_PRIVATE_KEY = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" });
 
 let db, coupon, L; const created = [];
 const post = (url, body) => new Request("http://localhost" + url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
