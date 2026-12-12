@@ -2,10 +2,14 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { Container, BrandTagline } from "@/components/Section";
 import { RELEASE, installerInfo } from "@/lib/screenRecorderRelease";
+import { PRODUCTS } from "@/lib/licenses";
+import { formatRupees } from "@/lib/money";
+
+const PRICE = formatRupees(PRODUCTS["screen-recorder"].priceInPaise);
 
 export const metadata: Metadata = {
   title: "Download Bizzux Screen Recorder",
-  description: "Download the Windows installer for Bizzux Screen Recorder. Free for 7 days, then ₹999 once for a lifetime licence.",
+  description: "Download the Windows installer for Bizzux Screen Recorder. Free for 7 days, then " + PRICE + " once for a lifetime licence.",
 };
 
 // The installer is served by /api/screen-recorder/download from our private file store. NEXT_PUBLIC_SCREEN_RECORDER_DOWNLOAD_URL
@@ -23,7 +27,7 @@ export default async function DownloadPage() {
         <div className="text-center">
           <BrandTagline />
           <h1 className="text-3xl font-extrabold tracking-tight mb-3">Download Bizzux Screen Recorder</h1>
-          <p className="text-slate-600 mb-6">Windows 10 (1903 or later) or Windows 11, 64-bit. Free for 7 days, then ₹999 once.</p>
+          <p className="text-slate-600 mb-6">Windows 10 (1903 or later) or Windows 11, 64-bit. Free for 7 days, then {PRICE} once.</p>
           {DOWNLOAD_URL ? (
             <>
               <a href={DOWNLOAD_URL} className="inline-block rounded-full bg-brand-gradient text-white font-bold px-8 py-3.5">Download for Windows</a>

@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "The terms that govern your use of the Bizzux business management platform.",
 };
 
-const LAST_UPDATED = "August 20, 2026";
+const LAST_UPDATED = "December 12, 2026";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -88,6 +88,28 @@ export default function TermsPage() {
               law or expressly stated otherwise, fees already paid are non-refundable.
             </p>
           </Section>
+
+          <div id="refunds" className="scroll-mt-20">
+            <Section title="4A. Bizzux Screen Recorder licence and 7-day money-back guarantee">
+              <p>
+                Bizzux Screen Recorder is sold as a one-time lifetime licence. It is separate from the subscription
+                plans above and is not billed again. &quot;Lifetime&quot; means every 1.x version of the app for as
+                long as we offer it; a future major version (for example 2.0) may be sold separately.
+              </p>
+              <p>
+                <strong>7-day money-back guarantee.</strong> If you are not satisfied, email{" "}
+                <a href="mailto:sales@bizzux.com" className="text-brand-blue hover:underline">sales@bizzux.com</a>{" "}
+                within 7 days of your purchase, from the email address you bought with or quoting your payment ID,
+                and we will refund the full amount you paid. No reason is needed.
+              </p>
+              <ul className="list-disc pl-5 space-y-1.5">
+                <li>The refund goes back to the original payment method through our payment provider. How long it takes to appear depends on your bank or card issuer.</li>
+                <li>Once a refund is processed, the licence key stops working and the app returns to its trial or locked state.</li>
+                <li>Requests made after the 7 days are handled at our discretion, except where the law requires otherwise.</li>
+                <li>The free 7-day trial lets you try every feature before you buy.</li>
+              </ul>
+            </Section>
+          </div>
 
           <Section title="5. Acceptable use">
             <p>You agree not to use the Service to:</p>

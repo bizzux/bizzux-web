@@ -18,11 +18,11 @@ const sign = (order, pay) => crypto.createHmac("sha256", RZP_SECRET).update(`${o
 let n = 0;
 async function newOrder(email = "route@example.com") {
   const id = `order_t${Date.now()}_${++n}`;
-  await db.doc("licenseOrders/" + id).set({ orderId: id, email, productId: "screen-recorder", amountInPaise: 99900, status: "created" });
+  await db.doc("licenseOrders/" + id).set({ orderId: id, email, productId: "screen-recorder", amountInPaise: 199900, status: "created" });
   return id;
 }
 const hook = (event, secret = WEBHOOK_SECRET) => { const raw = JSON.stringify(event); return post("/api/webhooks/razorpay", raw, { "x-razorpay-signature": crypto.createHmac("sha256", secret).update(raw).digest("hex") }); };
-const capturedEvent = (orderId, paymentId, name = "payment.captured") => ({ event: name, payload: { payment: { entity: { id: paymentId, order_id: orderId, amount: 99900, notes: { kind: "desktop-license" } } } } });
+const capturedEvent = (orderId, paymentId, name = "payment.captured") => ({ event: name, payload: { payment: { entity: { id: paymentId, order_id: orderId, amount: 199900, notes: { kind: "desktop-license" } } } } });
 const dev = (i) => crypto.createHash("sha256").update("routepc" + i).digest("hex").slice(0, 32);
 
 before(async () => {
@@ -80,9 +80,9 @@ test("webhook: bad signature rejected; subscription payments and unknown orders 
 test("webhook: a full refund switches the key off, a partial refund does not", async () => {
   const mk = async () => { const o = await newOrder("refund@example.com"), p = `pay_r${Date.now()}_${++n}`; await webhook(hook(capturedEvent(o, p))); return { o, p }; };
   const full = await mk(), part = await mk();
-  const refundEvent = (p, refunded) => ({ event: "refund.processed", payload: { refund: { entity: { id: "rfnd_1", payment_id: p, amount: refunded } }, payment: { entity: { id: p, amount: 99900, amount_refunded: refunded } } } });
+  const refundEvent = (p, refunded) => ({ event: "refund.processed", payload: { refund: { entity: { id: "rfnd_1", payment_id: p, amount: refunded } }, payment: { entity: { id: p, amount: 199900, amount_refunded: refunded } } } });
   await webhook(hook(refundEvent(part.p, 10000)));
-  await webhook(hook(refundEvent(full.p, 99900)));
+  await webhook(hook(refundEvent(full.p, 199900)));
   const status = async (p) => (await db.collection("licenses").where("paymentId", "==", p).get()).docs[0].data().status;
   assert.equal(await status(part.p), "active"); assert.equal(await status(full.p), "refunded");
 });
