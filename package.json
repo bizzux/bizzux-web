@@ -12,7 +12,7 @@
     "test:health": "tsx --test test/businessHealth.test.mjs && firebase emulators:exec --only auth,firestore --project demo-bizzux \"tsx --test --test-concurrency=1 test/businessHealthRoute.test.mjs\"",
     "test:authjourney": "firebase emulators:exec --only auth,firestore --project demo-bizzux \"tsx --test --test-concurrency=1 test/authJourney.test.mjs\"",
     "test:orgs": "firebase emulators:exec --only auth,firestore --project demo-bizzux \"tsx --test --test-concurrency=1 test/orgProvisioning.test.mjs test/orgLifecycle.test.mjs test/orgContacts.test.mjs test/accessRoles.test.mjs test/platformFoundation.test.mjs test/phase3.test.mjs test/phase4.test.mjs test/phase5.test.mjs test/phase6.test.mjs\"",
-    "test:licensing": "firebase emulators:exec --only firestore --project demo-bizzux \"tsx --test --test-concurrency=1 test/licensing.test.mjs test/licenseRoutes.test.mjs test/licenseCoupons.test.mjs test/licenseCouponRoutes.test.mjs\""
+    "test:licensing": "firebase emulators:exec --only firestore --project demo-bizzux \"tsx --test --test-concurrency=1 test/licensing.test.mjs test/licenseRoutes.test.mjs test/licenseCoupons.test.mjs test/licenseCouponRoutes.test.mjs test/licenseFailClosed.test.mjs\""
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",

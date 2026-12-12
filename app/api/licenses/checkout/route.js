@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { razorpay } from "@/lib/razorpay";
-import { PRODUCTS, validEmail, LicenseError, resolveCoupon } from "@/lib/licensing";
+import { PRODUCTS, validEmail, LicenseError, resolveCoupon, assertSalesOpen } from "@/lib/licensing";
 import { errorResponse, readJson } from "@/lib/licenseHttp";
 import { FieldValue } from "firebase-admin/firestore";
 
@@ -13,6 +13,7 @@ export const dynamic = "force-dynamic";
 // the browser never sends an amount.
 export async function POST(req) {
   try {
+    assertSalesOpen();   // fail closed: never create a payment order if licence signing is not operational
     const body = await readJson(req);
     const productId = body.productId || "screen-recorder";
     const product = PRODUCTS[productId];

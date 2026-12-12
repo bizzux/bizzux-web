@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatRupees } from "@/lib/money";
 
 declare global {
@@ -46,6 +46,15 @@ export default function BuyLicense() {
   const [code, setCode] = useState("");
   const [deal, setDeal] = useState<Deal | null>(null);
   const [codeMsg, setCodeMsg] = useState("");
+  const [closedMsg, setClosedMsg] = useState("");
+
+  // Ask the server whether sales are open, so the button is greyed out instead of failing after the click.
+  useEffect(() => {
+    fetch("/api/licenses/availability", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => { if (d && d.open === false) setClosedMsg(d.message || "Purchases are temporarily unavailable. Please try again later."); })
+      .catch(() => {});
+  }, []);
 
   async function applyCode(e: React.FormEvent) {
     e.preventDefault();
@@ -165,10 +174,10 @@ export default function BuyLicense() {
         />
         <button
           type="submit"
-          disabled={busy}
+          disabled={busy || !!closedMsg}
           className="w-full rounded-xl bg-brand-gradient text-white text-lg font-bold px-6 py-3.5 shadow-lg shadow-teal-900/10 transition hover:opacity-95 disabled:opacity-60"
         >
-          {busy ? "Opening payment…" : deal ? `Buy Now · ${formatRupees(deal.amount)}` : "Buy Now"}
+          {closedMsg ? "Temporarily unavailable" : busy ? "Opening payment…" : deal ? `Buy Now · ${formatRupees(deal.amount)}` : "Buy Now"}
         </button>
       </form>
 
@@ -177,6 +186,7 @@ export default function BuyLicense() {
         7-Day Money-Back Guarantee
       </p>
 
+      {closedMsg && <p className="mt-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm font-semibold text-amber-900" role="status">{closedMsg}</p>}
       {error && <p className="mt-3 text-sm font-semibold text-red-700" role="alert">{error}</p>}
       <p className="mt-3 text-center text-xs text-slate-500">Secure payment by Razorpay (UPI, cards, netbanking).</p>
 
